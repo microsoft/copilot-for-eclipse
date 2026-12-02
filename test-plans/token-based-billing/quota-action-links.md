@@ -45,7 +45,45 @@ Expected: the browser opens
 ## TC-005: Welcome links
 
 1. Sign out and open the Copilot welcome panel.
-2. Activate **Terms**, **Privacy Policy**, **public code**, and **settings**.
+2. Activate **Copilot for Free**, **Terms**, **Privacy Policy**, **public code**, and **settings**.
 
-Expected: each link opens its direct GitHub Docs or GitHub Settings destination. None of these
-links uses an `aka.ms/github-copilot-*` redirect.
+Expected: each link opens its attributed direct destination:
+
+| Link | Destination |
+| --- | --- |
+| Copilot for Free | `https://docs.github.com/en/copilot/get-started/plans?utm_source=eclipse` |
+| Terms | `https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features?utm_source=eclipse#github-copilot` |
+| Privacy Policy | `https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement?utm_source=eclipse` |
+| public code | `https://docs.github.com/en/copilot/how-tos/copilot-in-your-ide/copilot-for-common-tasks/find-matching-code?utm_source=eclipse` |
+| settings | `https://github.com/settings/copilot?utm_source=eclipse` |
+
+## TC-006: Subscription plans
+
+1. Sign in with an account that does not have a Copilot subscription.
+2. Activate **Check subscription plans**.
+
+Expected: the browser opens
+`https://github.com/features/copilot/plans?utm_source=eclipse`.
+
+## TC-007: Copilot settings links
+
+1. Open a menu that shows **Configure GitHub Copilot Settings** and activate it.
+2. Trigger the unsupported-model warning and activate its displayed settings URL.
+
+Expected: both links open
+`https://github.com/settings/copilot?utm_source=eclipse`. The unsupported-model warning continues
+to display `https://github.com/settings/copilot` without exposing the attribution query in its
+visible text.
+
+## TC-008: Coding agent and MCP policy help
+
+1. Open a GitHub Copilot coding agent dialog and activate **Learn more**.
+2. Open **Preferences > GitHub Copilot > MCP Servers** with MCP disabled by organization policy.
+3. Activate **Get More Info about Copilot policies**.
+
+Expected:
+
+- Coding agent help opens
+  `https://docs.github.com/en/copilot/concepts/copilot-surfaces/copilot-on-github?utm_source=eclipse`.
+- MCP policy help opens
+  `https://docs.github.com/en/copilot/how-tos/administer-copilot/manage-for-organization/manage-policies?utm_source=eclipse`.

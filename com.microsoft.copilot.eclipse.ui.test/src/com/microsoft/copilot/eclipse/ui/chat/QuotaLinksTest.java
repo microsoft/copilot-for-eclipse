@@ -28,6 +28,9 @@ class QuotaLinksTest {
     assertEquals("https://github.com/settings/billing/budgets?utm_source=eclipse",
         UiConstants.INCREASE_BUDGET_URL);
     assertEquals(UiConstants.INCREASE_BUDGET_URL, UiConstants.MANAGE_COPILOT_OVERAGE_URL);
+    assertEquals(
+        "https://docs.github.com/en/copilot/concepts/copilot-surfaces/copilot-on-github?utm_source=eclipse",
+        UiConstants.GITHUB_COPILOT_CODING_AGENT_LEARN_MORE_URL);
   }
 
   @Test
@@ -51,19 +54,35 @@ class QuotaLinksTest {
 
   @Test
   void testWelcomeAndLegacyQuotaLinksUseDirectDestinations() {
+    assertEquals("https://docs.github.com/en/copilot/get-started/plans?utm_source=eclipse",
+        Messages.chat_welcomeView_freeCopilotLink);
     assertEquals(
-        "https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features#github-copilot",
+        "https://docs.github.com/en/site-policy/github-terms/"
+            + "github-terms-for-additional-products-and-features?utm_source=eclipse#github-copilot",
         Messages.chat_welcomeView_termsLink);
     assertEquals(
-        "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement",
+        "https://docs.github.com/en/site-policy/privacy-policies/"
+            + "github-general-privacy-statement?utm_source=eclipse",
         Messages.chat_welcomeView_privacyPolicyLink);
-    assertEquals("https://docs.github.com/en/copilot/how-tos/get-code-suggestions/find-matching-code",
+    assertEquals(
+        "https://docs.github.com/en/copilot/how-tos/copilot-in-your-ide/"
+            + "copilot-for-common-tasks/find-matching-code?utm_source=eclipse",
         Messages.chat_welcomeView_footerPublicCodeLink);
     assertEquals("https://github.com/settings/copilot?utm_source=eclipse",
         Messages.chat_welcomeView_footerSettingsLink);
+    assertEquals("https://github.com/features/copilot/plans?utm_source=eclipse",
+        Messages.chat_noAuthView_checkSubLink);
+    assertTrue(Messages.chat_model_unsupported_message.contains(UiConstants.MANAGE_COPILOT_URL));
     assertEquals(UiConstants.COPILOT_UPGRADE_PLAN_URL, Messages.chat_noQuotaView_updatePlanLink);
     assertTrue(Messages.chat_noQuotaView_proProplusWarnMsg.contains(UiConstants.ENABLE_ADDITIONAL_USAGE_URL));
     assertFalse(Messages.chat_noQuotaView_proProplusWarnMsg.contains("aka.ms"));
+  }
+
+  @Test
+  void testMcpPolicyLinkUsesAttributedDirectDestination() {
+    assertTrue(com.microsoft.copilot.eclipse.ui.preferences.Messages.preferences_page_mcp_disabled_tip.contains(
+        "https://docs.github.com/en/copilot/how-tos/administer-copilot/"
+            + "manage-for-organization/manage-policies?utm_source=eclipse"));
   }
 
   private Quota quota(boolean overagePermitted) {

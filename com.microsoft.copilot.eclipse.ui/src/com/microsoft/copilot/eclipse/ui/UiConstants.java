@@ -41,7 +41,8 @@ public class UiConstants {
   public static final String OPEN_CHAT_VIEW_MODE = "com.microsoft.copilot.eclipse.commands.openChatView.mode";
 
   public static final String GITHUB_COPILOT_CODING_AGENT_SLUG = "github-copilot-coding-agent";
-  public static final String GITHUB_COPILOT_CODING_AGENT_LEARN_MORE_URL = "https://aka.ms/learn-copilot-coding-agent";
+  public static final String GITHUB_COPILOT_CODING_AGENT_LEARN_MORE_URL =
+      "https://docs.github.com/en/copilot/concepts/copilot-surfaces/copilot-on-github?utm_source=eclipse";
   public static final String TERMINAL_DEPENDENCY_GUIDE_URL = "https://aka.ms/terminal-dependency-guide";
   public static final String COPILOT_RATE_LIMIT_INFO_URL = "https://aka.ms/github-copilot-rate-limit-error";
 }
