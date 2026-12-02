@@ -229,7 +229,7 @@ public class ShowMenuBarMenuHandler extends CompoundContributionItem implements 
     // The overage row uses the same predicate as the Monthly limit row.
     if (hasNonOrgPremiumQuota) {
       items.add(createCommandItem(UiConstants.OPEN_URL_COMMAND_ID, MenuUtils.getOverageRowLabel(premiumQuota),
-          Map.of(UiConstants.OPEN_URL_PARAMETER_NAME, UiConstants.MANAGE_COPILOT_OVERAGE_URL), upgradeIcon));
+          Map.of(UiConstants.OPEN_URL_PARAMETER_NAME, MenuUtils.getOverageRowUrl(premiumQuota)), upgradeIcon));
     }
 
     // For free / individual / individual_pro users, show an Upgrade Plan row. When the overage row is

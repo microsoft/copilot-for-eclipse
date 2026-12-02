@@ -20,6 +20,7 @@ import com.microsoft.copilot.eclipse.core.lsp.protocol.quota.CheckQuotaResult;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.quota.CopilotPlan;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.quota.Quota;
 import com.microsoft.copilot.eclipse.ui.CopilotImages;
+import com.microsoft.copilot.eclipse.ui.UiConstants;
 import com.microsoft.copilot.eclipse.ui.i18n.Messages;
 
 /**
@@ -159,6 +160,14 @@ public final class MenuUtils {
   public static String getOverageRowLabel(Quota premiumQuota) {
     boolean overageEnabled = premiumQuota != null && premiumQuota.overagePermitted();
     return overageEnabled ? Messages.menu_quota_increaseBudget : Messages.menu_quota_enableAdditionalUsage;
+  }
+
+  /**
+   * Returns the GitHub billing destination matching the overage action's visible label.
+   */
+  public static String getOverageRowUrl(Quota premiumQuota) {
+    boolean overageEnabled = premiumQuota != null && premiumQuota.overagePermitted();
+    return overageEnabled ? UiConstants.INCREASE_BUDGET_URL : UiConstants.ENABLE_ADDITIONAL_USAGE_URL;
   }
 
   /**
