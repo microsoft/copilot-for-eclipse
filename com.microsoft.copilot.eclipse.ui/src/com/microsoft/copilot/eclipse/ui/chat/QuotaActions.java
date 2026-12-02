@@ -10,7 +10,6 @@ import org.apache.commons.lang3.StringUtils;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.quota.CopilotPlan;
 import com.microsoft.copilot.eclipse.ui.UiConstants;
 import com.microsoft.copilot.eclipse.ui.i18n.Messages;
-import com.microsoft.copilot.eclipse.ui.utils.MenuUtils;
 
 /**
  * Plan-driven call-to-action list shown when the user's quota is approaching or exceeded. Shared by the
@@ -46,11 +45,10 @@ public final class QuotaActions {
    *   <li>{@code business}, {@code enterprise}, {@code access_pay_as_you_go} &rarr; none</li>
    * </ul>
    *
-   * <p>The "Upgrade Plan" action is then appended when an individual user is eligible.
-   * Organization plans never receive personal actions. For other plans, a non-{@code null}
-   * {@code canUpgradePlan} takes precedence over the plan-based default; otherwise the plan default
-   * is used (eligible for {@code free}, {@code individual}, {@code individual_pro}). When the upgrade
-   * action is the only entry it is rendered as primary;
+   * <p>The "Upgrade Plan" action is then appended when the user is eligible. When
+   * {@code canUpgradePlan} is non-{@code null} it takes precedence over the plan-based default;
+   * otherwise the plan default is used (eligible for {@code free}, {@code individual},
+   * {@code individual_pro}). When the upgrade action is the only entry it is rendered as primary;
    * when it follows another primary action it is rendered as secondary so the surfaces stay
    * visually consistent.
    *
@@ -64,7 +62,7 @@ public final class QuotaActions {
    * @return an immutable, possibly empty list; never {@code null}
    */
   public static List<QuotaAction> forPlan(CopilotPlan plan, boolean overageEnabled, Boolean canUpgradePlan) {
-    if (plan == null || MenuUtils.isOrgPlan(plan)) {
+    if (plan == null) {
       return List.of();
     }
     QuotaAction upgradePrimary = new QuotaAction(Messages.menu_quota_upgradePlan,

@@ -136,8 +136,7 @@ public final class MenuUtils {
   /**
    * True when the "Upgrade Plan" row should be shown for the given plan.
    *
-   * <p>Organization plans never expose a personal upgrade action. For other plans,
-   * {@code canUpgradePlan} is the language server's authoritative signal of whether the user is eligible
+   * <p>{@code canUpgradePlan} is the language server's authoritative signal of whether the user is eligible
    * to upgrade. When supplied (non-{@code null}) it takes precedence over the plan-based default; when
    * {@code null} (older language server that does not yet send this field) we fall back to the previous
    * plan-only heuristic.
@@ -147,9 +146,6 @@ public final class MenuUtils {
    *     server did not supply this field
    */
   public static boolean shouldShowUpgradePlanRow(CopilotPlan plan, Boolean canUpgradePlan) {
-    if (isOrgPlan(plan)) {
-      return false;
-    }
     if (canUpgradePlan != null) {
       return canUpgradePlan;
     }

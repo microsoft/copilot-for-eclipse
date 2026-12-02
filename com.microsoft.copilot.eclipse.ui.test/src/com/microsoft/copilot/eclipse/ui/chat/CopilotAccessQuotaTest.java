@@ -40,7 +40,7 @@ class CopilotAccessQuotaTest {
 
   @Test
   void testAccessUsesOrganizationQuotaPresentation() {
-    CheckQuotaResult bounded = createQuotaResult(CopilotPlan.access_pay_as_you_go, false, true, true, true);
+    CheckQuotaResult bounded = createQuotaResult(CopilotPlan.access_pay_as_you_go, false, true, true, false);
 
     assertTrue(MenuUtils.hasPremiumQuotaRow(bounded));
     assertFalse(MenuUtils.shouldShowOverageRow(bounded));
@@ -54,15 +54,22 @@ class CopilotAccessQuotaTest {
   }
 
   @Test
-  void testOrganizationPlansNeverShowPersonalQuotaActions() {
+  void testOrganizationPlansFollowServerUpgradeFlagAndHideOverageActions() {
     for (CopilotPlan plan : List.of(CopilotPlan.business, CopilotPlan.enterprise,
         CopilotPlan.access_pay_as_you_go)) {
-      for (Boolean canUpgradePlan : new Boolean[] {null, true, false}) {
+      for (Boolean canUpgradePlan : new Boolean[] {null, false}) {
         assertTrue(QuotaActions.forPlan(plan, false, canUpgradePlan).isEmpty(),
             "Expected no actions for " + plan + " with canUpgradePlan=" + canUpgradePlan);
         assertFalse(MenuUtils.shouldShowUpgradePlanRow(plan, canUpgradePlan),
             "Expected no upgrade row for " + plan + " with canUpgradePlan=" + canUpgradePlan);
       }
+      List<QuotaActions.QuotaAction> upgradeActions = QuotaActions.forPlan(plan, false, true);
+      assertEquals(1, upgradeActions.size(),
+          "Expected only upgrade action for " + plan + " when canUpgradePlan=true");
+      assertEquals(Messages.menu_quota_upgradePlan, upgradeActions.get(0).label());
+      assertTrue(upgradeActions.get(0).primary());
+      assertTrue(MenuUtils.shouldShowUpgradePlanRow(plan, true),
+          "Expected upgrade row for " + plan + " when canUpgradePlan=true");
     }
   }
 
