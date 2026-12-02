@@ -271,9 +271,10 @@ public class ShowStatusBarMenuHandler extends CopilotHandler implements IElement
     CopilotPlan plan = quotaStatus.copilotPlan();
     Quota premiumQuota = quotaStatus.premiumInteractions();
     boolean isOrgUnlimited = MenuUtils.isOrgUnlimited(quotaStatus);
-    boolean hasNonOrgPremiumQuota = MenuUtils.hasNonOrgPremiumQuota(quotaStatus);
+    boolean hasPremiumQuotaRow = MenuUtils.hasPremiumQuotaRow(quotaStatus);
+    final boolean showOverageRow = MenuUtils.shouldShowOverageRow(quotaStatus);
     // For non-free plans with a Monthly limit row, the usage icon belongs on that row instead of the header.
-    ImageDescriptor headerIcon = hasNonOrgPremiumQuota ? blankIcon : usageIcon;
+    ImageDescriptor headerIcon = hasPremiumQuotaRow ? blankIcon : usageIcon;
 
     Map<String, String> parameters = Map.of(UiConstants.OPEN_URL_PARAMETER_NAME, UiConstants.MANAGE_COPILOT_URL);
     MenuActionFactory.createMenuAction(menuManager, Messages.menu_quota_copilotUsage,
@@ -293,7 +294,7 @@ public class ShowStatusBarMenuHandler extends CopilotHandler implements IElement
             blankIcon, handlerService,
             "com.microsoft.copilot.eclipse.commands.enabledDoNothing", true);
       } else if (isOrgUnlimited) {
-        // Business / Enterprise with unlimited premium interactions: show informational message
+        // Organization plan with unlimited premium interactions: show informational message
         MenuActionFactory.createMenuAction(menuManager, Messages.menu_quota_unlimitedOrgMessage,
             handlerService, "com.microsoft.copilot.eclipse.commands.disabledDoNothing", false);
       } else if (premiumQuota != null) {
@@ -316,7 +317,7 @@ public class ShowStatusBarMenuHandler extends CopilotHandler implements IElement
 
     // "Additional usage enabled" / "Additional usage not enabled" status row, shown for paid
     // users with a bounded premium-interactions quota
-    if (hasNonOrgPremiumQuota) {
+    if (hasPremiumQuotaRow) {
       MenuActionFactory.createMenuAction(menuManager, MenuUtils.getAdditionalUsageRowLabel(premiumQuota),
           MenuUtils.getAdditionalUsageRowTooltip(quotaStatus), null, handlerService,
           "com.microsoft.copilot.eclipse.commands.disabledDoNothing", false);
@@ -325,10 +326,9 @@ public class ShowStatusBarMenuHandler extends CopilotHandler implements IElement
     // Upsell actions based on the user's plan
     ImageDescriptor upgradeIcon = CopilotImages.getImageDescriptor(CopilotImages.IMG_QUOTA_UPGRADE);
 
-    // For non-free users (excluding org-unlimited business/enterprise):
-    // show "Enable Additional Usage" or "Increase Budget" depending on overage state.
-    // The overage row uses the same predicate as the Monthly limit row.
-    if (hasNonOrgPremiumQuota) {
+    // Individual plans can enable additional usage or increase their budget. Organization plans
+    // display the current state above but direct users to their administrator instead of showing an action.
+    if (showOverageRow) {
       MenuActionFactory.createMenuAction(menuManager, MenuUtils.getOverageRowLabel(premiumQuota), upgradeIcon,
           handlerService, UiConstants.OPEN_URL_COMMAND_ID,
           Map.of(UiConstants.OPEN_URL_PARAMETER_NAME, UiConstants.MANAGE_COPILOT_OVERAGE_URL), true);
@@ -337,7 +337,7 @@ public class ShowStatusBarMenuHandler extends CopilotHandler implements IElement
     // For free / individual / individual_pro users, show an Upgrade Plan row. When the overage row is
     // already showing the upgrade icon directly above, this row uses the blank icon to avoid duplication.
     if (MenuUtils.shouldShowUpgradePlanRow(plan, quotaStatus.canUpgradePlan())) {
-      ImageDescriptor upgradePlanIcon = hasNonOrgPremiumQuota ? blankIcon : upgradeIcon;
+      ImageDescriptor upgradePlanIcon = showOverageRow ? blankIcon : upgradeIcon;
       MenuActionFactory.createMenuAction(menuManager, Messages.menu_quota_upgradePlan, upgradePlanIcon, handlerService,
           "com.microsoft.copilot.eclipse.commands.upgradeCopilotPlan", true);
     }
@@ -424,7 +424,7 @@ public class ShowStatusBarMenuHandler extends CopilotHandler implements IElement
     if (plan == CopilotPlan.free) {
       MenuActionFactory.createMenuAction(menuManager, Messages.menu_quota_updateCopilotToPro, upgradeIcon,
           handlerService, "com.microsoft.copilot.eclipse.commands.upgradeCopilotPlan", true);
-    } else if (plan != CopilotPlan.business && plan != CopilotPlan.enterprise) {
+    } else if (!MenuUtils.isOrgPlan(plan)) {
       MenuActionFactory.createMenuAction(menuManager, Messages.menu_quota_managePaidPremiumRequests, upgradeIcon,
           handlerService, UiConstants.OPEN_URL_COMMAND_ID,
           Map.of(UiConstants.OPEN_URL_PARAMETER_NAME, UiConstants.MANAGE_COPILOT_OVERAGE_URL), true);

@@ -310,7 +310,7 @@ public class ChatContentViewer extends Composite {
       // notice, switch to the fallback model, refresh quota, and replay the previous input.
       CheckQuotaResult quotaStatus = this.serviceManager.getAuthStatusManager().getQuotaStatus();
       CopilotModel fallbackModel = null;
-      if (!quotaStatus.tokenBasedBillingEnabled() && value.getCode() == 402) {
+      if (shouldUseLegacyFallback(quotaStatus, value.getCode())) {
         CopilotPlan userPlan = quotaStatus.copilotPlan();
         fallbackModel = this.serviceManager.getModelService().getFallbackModel();
         String fallbackModelName = fallbackModel != null ? fallbackModel.getModelName()
@@ -319,8 +319,8 @@ public class ChatContentViewer extends Composite {
         if (MenuUtils.isCfiPlan(userPlan)) {
           // Pro, Pro+ and Max message
           errMsg = String.format(Messages.chat_noQuotaView_proProplusWarnMsg, fallbackModelName);
-        } else if (userPlan == CopilotPlan.business || userPlan == CopilotPlan.enterprise) {
-          // CE and CB message
+        } else if (MenuUtils.isOrgPlan(userPlan)) {
+          // Copilot Business and Enterprise message
           errMsg = String.format(Messages.chat_noQuotaView_cbCeWarnMsg, fallbackModelName);
         }
       }
@@ -331,9 +331,7 @@ public class ChatContentViewer extends Composite {
       // Only replay the previous input when a fallback model is actually available; otherwise
       // setFallBackModelAsActiveModel() is a no-op and re-posting the input with the same
       // active model would just trigger the same 402 again.
-      if (!quotaStatus.tokenBasedBillingEnabled() && value.getCode() == 402
-          && quotaStatus.copilotPlan() != CopilotPlan.free
-          && fallbackModel != null) {
+      if (shouldUseLegacyFallback(quotaStatus, value.getCode()) && fallbackModel != null) {
         // Detach the failed turn so the replayed response creates a new Copilot turn below the
         // warning, instead of streaming into the same turn that just rendered the warn widget.
         this.latestTurnWidget = null;
@@ -350,6 +348,17 @@ public class ChatContentViewer extends Composite {
         }
       }
     }
+  }
+
+  /**
+   * Returns whether a legacy 402 response should retry with an included fallback model. Copilot
+   * Access has no included-credit fallback, so its server-provided budget message must be shown
+   * without changing models or replaying the request.
+   */
+  static boolean shouldUseLegacyFallback(CheckQuotaResult quotaStatus, int errorCode) {
+    CopilotPlan plan = quotaStatus.copilotPlan();
+    return !quotaStatus.tokenBasedBillingEnabled() && errorCode == 402
+        && plan != null && plan != CopilotPlan.free && plan != CopilotPlan.access_pay_as_you_go;
   }
 
   /** Returns the active thinking block ID last observed while processing this turn's progress. */

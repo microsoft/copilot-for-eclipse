@@ -53,6 +53,8 @@ public final class MenuUtils {
         return Messages.menu_quota_plan_business;
       case enterprise:
         return Messages.menu_quota_plan_enterprise;
+      case access_pay_as_you_go:
+        return Messages.menu_quota_plan_access;
       default:
         return null;
     }
@@ -99,36 +101,43 @@ public final class MenuUtils {
   }
 
   /**
-   * True when the user is on a Business / Enterprise plan with no monthly premium-interactions limit.
+   * True when the plan is managed by an organization.
+   */
+  public static boolean isOrgPlan(CopilotPlan plan) {
+    return plan != null && plan.isOrganizationPlan();
+  }
+
+  /**
+   * True when the user is on an organization plan with no monthly premium-interactions limit.
    */
   public static boolean isOrgUnlimited(CheckQuotaResult quotaStatus) {
-    CopilotPlan plan = quotaStatus.copilotPlan();
     Quota premiumQuota = quotaStatus.premiumInteractions();
-    return (plan == CopilotPlan.business || plan == CopilotPlan.enterprise)
+    return isOrgPlan(quotaStatus.copilotPlan())
         && premiumQuota != null && premiumQuota.unlimited();
   }
 
   /**
-   * True when the user has a non-org premium-interactions quota - i.e. a paid plan with a
-   * populated, non-org-unlimited {@link CheckQuotaResult#premiumInteractions()}. This single
-   * predicate gates both the Monthly limit display row and the overage upsell row ("Enable
-   * Additional Usage" / "Increase Budget"): without metered premium data the upsell has no data
-   * to act on and would mislead the user.
+   * True when the paid-plan premium quota should be displayed. Organization plans with unlimited
+   * usage show their dedicated informational message instead of a quota row. Bounded organization
+   * plans use the quota and additional-usage status rows but do not receive personal actions.
    */
-  public static boolean hasNonOrgPremiumQuota(CheckQuotaResult quotaStatus) {
-    if (quotaStatus.copilotPlan() == CopilotPlan.free) {
-      return false;
-    }
-    if (isOrgUnlimited(quotaStatus)) {
-      return false;
-    }
-    return quotaStatus.premiumInteractions() != null;
+  public static boolean hasPremiumQuotaRow(CheckQuotaResult quotaStatus) {
+    return quotaStatus.copilotPlan() != CopilotPlan.free
+        && !isOrgUnlimited(quotaStatus) && quotaStatus.premiumInteractions() != null;
+  }
+
+  /**
+   * True when a non-organization user should be offered an overage action for their premium quota.
+   */
+  public static boolean shouldShowOverageRow(CheckQuotaResult quotaStatus) {
+    return !isOrgPlan(quotaStatus.copilotPlan()) && hasPremiumQuotaRow(quotaStatus);
   }
 
   /**
    * True when the "Upgrade Plan" row should be shown for the given plan.
    *
-   * <p>{@code canUpgradePlan} is the language server's authoritative signal of whether the user is eligible
+   * <p>Organization plans never expose a personal upgrade action. For other plans,
+   * {@code canUpgradePlan} is the language server's authoritative signal of whether the user is eligible
    * to upgrade. When supplied (non-{@code null}) it takes precedence over the plan-based default; when
    * {@code null} (older language server that does not yet send this field) we fall back to the previous
    * plan-only heuristic.
@@ -138,6 +147,9 @@ public final class MenuUtils {
    *     server did not supply this field
    */
   public static boolean shouldShowUpgradePlanRow(CopilotPlan plan, Boolean canUpgradePlan) {
+    if (isOrgPlan(plan)) {
+      return false;
+    }
     if (canUpgradePlan != null) {
       return canUpgradePlan;
     }
@@ -175,13 +187,11 @@ public final class MenuUtils {
 
   /**
    * Returns the tooltip for the "Additional usage" status row, or {@code null} when no tooltip
-   * applies. Business / Enterprise plans receive a plan-specific tooltip; other plans currently
-   * have no tooltip.
+   * applies. Organization plans receive a plan-specific tooltip; other plans currently have no
+   * tooltip.
    */
   public static String getAdditionalUsageRowTooltip(CheckQuotaResult quotaStatus) {
-    CopilotPlan plan = quotaStatus.copilotPlan();
-    boolean isOrg = plan == CopilotPlan.business || plan == CopilotPlan.enterprise;
-    if (!isOrg) {
+    if (!isOrgPlan(quotaStatus.copilotPlan())) {
       return null;
     }
     Quota premiumQuota = quotaStatus.premiumInteractions();
