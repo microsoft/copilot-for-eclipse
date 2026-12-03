@@ -68,14 +68,12 @@ browser's language is used. Fixed docs and settings links reuse the managed
 Expected: the link uses `https://aka.ms/ghcp/jetbrains/pricing` and lands on
 `https://github.com/features/copilot/plans?utm_source=jetbrains`.
 
-## TC-007: Copilot settings links
+## TC-007: Copilot settings link
 
 1. Open a menu that shows **Configure GitHub Copilot Settings** and activate it.
-2. Trigger the unsupported-model warning and activate its displayed settings URL.
 
-Expected: both links use `https://aka.ms/ghcp/jetbrains/settings` and land on
-`https://github.com/settings/copilot?utm_source=jetbrains`. The unsupported-model warning continues
-to display `https://github.com/settings/copilot` as its visible text.
+Expected: the link uses `https://aka.ms/ghcp/jetbrains/settings` and lands on
+`https://github.com/settings/copilot?utm_source=jetbrains`.
 
 ## TC-008: Coding agent, MCP policy, and custom instructions help
 

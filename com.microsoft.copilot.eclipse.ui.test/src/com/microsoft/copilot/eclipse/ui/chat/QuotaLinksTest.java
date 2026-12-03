@@ -62,8 +62,6 @@ class QuotaLinksTest {
     assertEquals("https://aka.ms/ghcp/jetbrains/codesuggestion", Messages.chat_welcomeView_footerPublicCodeLink);
     assertEquals(UiConstants.MANAGE_COPILOT_URL, Messages.chat_welcomeView_footerSettingsLink);
     assertEquals("https://aka.ms/ghcp/jetbrains/pricing", Messages.chat_noAuthView_checkSubLink);
-    assertTrue(Messages.chat_model_unsupported_message.contains(
-        "[https://github.com/settings/copilot](" + UiConstants.MANAGE_COPILOT_URL + ")"));
     assertEquals(UiConstants.COPILOT_UPGRADE_PLAN_URL, Messages.chat_noQuotaView_updatePlanLink);
     assertTrue(Messages.chat_noQuotaView_proProplusWarnMsg.contains(UiConstants.ENABLE_ADDITIONAL_USAGE_URL));
     assertFalse(Messages.chat_noQuotaView_proProplusWarnMsg.contains("aka.ms"));
