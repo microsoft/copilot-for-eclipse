@@ -55,7 +55,7 @@ class QuotaLinksTest {
 
   @Test
   void testWelcomeAndLegacyQuotaLinks() {
-    assertEquals("https://docs.github.com/en/copilot/get-started/plans?utm_source=eclipse",
+    assertEquals("https://docs.github.com/copilot/get-started/plans?utm_source=eclipse",
         Messages.chat_welcomeView_freeCopilotLink);
     assertEquals("https://aka.ms/ghcp/jetbrains/additionalfeatures", Messages.chat_welcomeView_termsLink);
     assertEquals("https://aka.ms/ghcp/jetbrains/privacypolicy", Messages.chat_welcomeView_privacyPolicyLink);
@@ -73,7 +73,7 @@ class QuotaLinksTest {
   void testPreferenceHelpLinks() {
     assertTrue(com.microsoft.copilot.eclipse.ui.preferences.Messages.preferences_page_mcp_disabled_tip.contains(
         "https://aka.ms/ghcp/jetbrains/mcppolicy"));
-    String customInstructionsUrl = "https://docs.github.com/en/copilot/how-tos/copilot-on-github/"
+    String customInstructionsUrl = "https://docs.github.com/copilot/how-tos/copilot-on-github/"
         + "customize-copilot/add-custom-instructions/add-repository-instructions?tool=eclipse&utm_source=eclipse";
     assertTrue(com.microsoft.copilot.eclipse.ui.preferences.Messages
         .preferences_page_custom_instructions_copilot_instructions_desc.contains(customInstructionsUrl));

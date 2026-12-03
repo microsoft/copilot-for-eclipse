@@ -47,13 +47,14 @@ Expected: the browser opens
 1. Sign out and open the Copilot welcome panel.
 2. Activate **Copilot for Free**, **Terms**, **Privacy Policy**, **public code**, and **settings**.
 
-Expected: each link uses the listed URL. Fixed docs and settings links reuse the managed
+Expected: each link uses the listed URL. GitHub Docs URLs omit the `/en` locale prefix so the
+browser's language is used. Fixed docs and settings links reuse the managed
 `aka.ms/ghcp/jetbrains/*` aliases shared with the IntelliJ plugin, so they land on
 `utm_source=jetbrains` destinations:
 
 | Link | Configured URL | Final destination |
 | --- | --- | --- |
-| Copilot for Free | `https://docs.github.com/en/copilot/get-started/plans?utm_source=eclipse` | Same |
+| Copilot for Free | `https://docs.github.com/copilot/get-started/plans?utm_source=eclipse` | Same page in the browser's language (for example `/zh/` or `/ja/`) |
 | Terms | `https://aka.ms/ghcp/jetbrains/additionalfeatures` | GitHub Terms for Additional Products and Features, `#github-copilot` section |
 | Privacy Policy | `https://aka.ms/ghcp/jetbrains/privacypolicy` | GitHub General Privacy Statement |
 | public code | `https://aka.ms/ghcp/jetbrains/codesuggestion` | Find matching code documentation |
@@ -91,5 +92,5 @@ Expected:
 - MCP policy help uses `https://aka.ms/ghcp/jetbrains/mcppolicy` and lands on the Copilot policy
   documentation.
 - Both custom instructions links open
-  `https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions?tool=eclipse&utm_source=eclipse`
-  without an extra docs redirect.
+  `https://docs.github.com/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions?tool=eclipse&utm_source=eclipse`
+  and GitHub Docs redirects them to the page in the browser's language.
