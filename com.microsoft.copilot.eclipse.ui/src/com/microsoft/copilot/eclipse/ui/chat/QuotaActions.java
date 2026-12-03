@@ -42,7 +42,7 @@ public final class QuotaActions {
    *   <li>{@code free} &rarr; none</li>
    *   <li>{@code individual}, {@code individual_pro}, {@code individual_max} &rarr;
    *       "Enable Additional Usage" / "Increase Budget"</li>
-   *   <li>{@code business}, {@code enterprise} &rarr; none</li>
+   *   <li>{@code business}, {@code enterprise}, {@code access_pay_as_you_go} &rarr; none</li>
    * </ul>
    *
    * <p>The "Upgrade Plan" action is then appended when the user is eligible. When
@@ -81,11 +81,11 @@ public final class QuotaActions {
 
     boolean hasOverage = switch (plan) {
       case individual, individual_pro, individual_max -> true;
-      case free, business, enterprise -> false;
+      case free, business, enterprise, access_pay_as_you_go -> false;
     };
     boolean showUpgrade = canUpgradePlan != null ? canUpgradePlan : switch (plan) {
       case free, individual, individual_pro -> true;
-      case individual_max, business, enterprise -> false;
+      case individual_max, business, enterprise, access_pay_as_you_go -> false;
     };
     if (hasOverage && showUpgrade) {
       return List.of(manageOverage, upgradeSecondary);
