@@ -331,7 +331,7 @@ public class ShowStatusBarMenuHandler extends CopilotHandler implements IElement
     if (hasNonOrgPremiumQuota) {
       MenuActionFactory.createMenuAction(menuManager, MenuUtils.getOverageRowLabel(premiumQuota), upgradeIcon,
           handlerService, UiConstants.OPEN_URL_COMMAND_ID,
-          Map.of(UiConstants.OPEN_URL_PARAMETER_NAME, UiConstants.MANAGE_COPILOT_OVERAGE_URL), true);
+          Map.of(UiConstants.OPEN_URL_PARAMETER_NAME, MenuUtils.getOverageRowUrl(premiumQuota)), true);
     }
 
     // For free / individual / individual_pro users, show an Upgrade Plan row. When the overage row is

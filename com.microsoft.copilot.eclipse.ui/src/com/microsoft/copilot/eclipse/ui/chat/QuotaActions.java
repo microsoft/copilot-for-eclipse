@@ -73,9 +73,11 @@ public final class QuotaActions {
         UiConstants.COPILOT_UPGRADE_PLAN_URL, false);
     String overageLabel = overageEnabled ? Messages.menu_quota_increaseBudget
         : Messages.menu_quota_enableAdditionalUsage;
+    String overageUrl = overageEnabled ? UiConstants.INCREASE_BUDGET_URL
+        : UiConstants.ENABLE_ADDITIONAL_USAGE_URL;
     QuotaAction manageOverage = new QuotaAction(overageLabel,
         Messages.chat_noQuotaView_enableAdditionalUsageButton_tooltip,
-        UiConstants.MANAGE_COPILOT_OVERAGE_URL, true);
+        overageUrl, true);
 
     boolean hasOverage = switch (plan) {
       case individual, individual_pro, individual_max -> true;
