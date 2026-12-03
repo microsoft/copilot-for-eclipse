@@ -42,7 +42,7 @@ public final class QuotaActions {
    *   <li>{@code free} &rarr; none</li>
    *   <li>{@code individual}, {@code individual_pro}, {@code individual_max} &rarr;
    *       "Enable Additional Usage" / "Increase Budget"</li>
-   *   <li>{@code business}, {@code enterprise} &rarr; none</li>
+   *   <li>{@code business}, {@code enterprise}, {@code access_pay_as_you_go} &rarr; none</li>
    * </ul>
    *
    * <p>The "Upgrade Plan" action is then appended when the user is eligible. When
@@ -73,17 +73,19 @@ public final class QuotaActions {
         UiConstants.COPILOT_UPGRADE_PLAN_URL, false);
     String overageLabel = overageEnabled ? Messages.menu_quota_increaseBudget
         : Messages.menu_quota_enableAdditionalUsage;
+    String overageUrl = overageEnabled ? UiConstants.INCREASE_BUDGET_URL
+        : UiConstants.ENABLE_ADDITIONAL_USAGE_URL;
     QuotaAction manageOverage = new QuotaAction(overageLabel,
         Messages.chat_noQuotaView_enableAdditionalUsageButton_tooltip,
-        UiConstants.MANAGE_COPILOT_OVERAGE_URL, true);
+        overageUrl, true);
 
     boolean hasOverage = switch (plan) {
       case individual, individual_pro, individual_max -> true;
-      case free, business, enterprise -> false;
+      case free, business, enterprise, access_pay_as_you_go -> false;
     };
     boolean showUpgrade = canUpgradePlan != null ? canUpgradePlan : switch (plan) {
       case free, individual, individual_pro -> true;
-      case individual_max, business, enterprise -> false;
+      case individual_max, business, enterprise, access_pay_as_you_go -> false;
     };
     if (hasOverage && showUpgrade) {
       return List.of(manageOverage, upgradeSecondary);
