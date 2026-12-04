@@ -12,9 +12,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Replace expired Copilot settings, billing, and documentation links. [PR#533](https://github.com/microsoft/copilot-for-eclipse/pull/533)
 
-### Engineering
-- Update the bundled Copilot Language Server to 1.574.1. [PR#532](https://github.com/microsoft/copilot-for-eclipse/pull/532)
-
 ## 0.22.0
 ### Added
 - Announce upcoming Eclipse 2025-12 (4.38)+ and Java 21+ runtime requirements for 0.23.0, with a startup reminder on affected environments. [PR#482](https://github.com/microsoft/copilot-for-eclipse/pull/482)
