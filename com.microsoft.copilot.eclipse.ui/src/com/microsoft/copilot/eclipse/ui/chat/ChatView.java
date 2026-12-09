@@ -1467,6 +1467,8 @@ public class ChatView extends ViewPart implements ChatProgressListener, MessageL
 
   /**
    * Get the current conversation ID.
+   *
+   * @return the current conversation ID.
    */
   public String getConversationId() {
     return this.conversationId;
@@ -1474,6 +1476,8 @@ public class ChatView extends ViewPart implements ChatProgressListener, MessageL
 
   /**
    * Get the current subagent conversation ID, or null if not in a subagent context.
+   *
+   * @return the current subagent conversation ID, or {@code null} if not in a subagent context.
    */
   public String getSubagentConversationId() {
     return this.subagentConversationId;
@@ -1481,6 +1485,8 @@ public class ChatView extends ViewPart implements ChatProgressListener, MessageL
 
   /**
    * Get the current chat content viewer.
+   *
+   * @return the current chat content viewer.
    */
   public ChatContentViewer getChatContentViewer() {
     return this.chatContentViewer;
