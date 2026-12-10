@@ -34,6 +34,10 @@ Starting with **GitHub Copilot for Eclipse 0.23.0**, the minimum supported envir
 **Eclipse IDE 2025-12 (4.38)** and **Java 21** to run Eclipse. This does not require changing the
 Java version used by your projects.
 
+The terminal integration of 0.23.0 also requires the Eclipse terminal (`org.eclipse.terminal`). It is included in
+the Eclipse SDK and all Eclipse IDE distributions (EPP packages). Other installations can add it from the
+[Eclipse 2025-12 update site](https://download.eclipse.org/releases/2025-12/).
+
 **0.22.0 is the advance-notice release and retains the existing environment compatibility,
 including TM Terminal support.** On affected environments (Eclipse older than 4.38 or an Eclipse
 Java runtime older than 21), a startup notice explains the upcoming requirements. It appears at
