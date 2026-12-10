@@ -6,11 +6,14 @@ package com.microsoft.copilot.eclipse.ui.chat.tools;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
@@ -21,9 +24,13 @@ import org.junit.jupiter.api.Test;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.LanguageModelToolInformation;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.LanguageModelToolResult;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.LanguageModelToolResult.ToolInvocationStatus;
+import com.microsoft.copilot.eclipse.terminal.api.IRunInTerminalTool;
+import com.microsoft.copilot.eclipse.terminal.api.TerminalServiceManager;
 import com.microsoft.copilot.eclipse.ui.utils.SwtUtils;
 
 class RunInTerminalToolAdapterTest {
+
+  private static final long TERMINAL_COMMAND_TIMEOUT_SECONDS = 30;
 
   private RunInTerminalToolAdapter runInTerminalToolAdapter;
   private Shell shell;
@@ -88,7 +95,17 @@ class RunInTerminalToolAdapterTest {
 
     // Act
     CompletableFuture<LanguageModelToolResult[]> future = runInTerminalToolAdapter.invoke(input, null);
-    LanguageModelToolResult[] results = future.get();
+    LanguageModelToolResult[] results;
+    try {
+      // The future only completes once the real shell reports that the command finished
+      results = future.get(TERMINAL_COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    } catch (TimeoutException e) {
+      IRunInTerminalTool terminalTool = TerminalServiceManager.getInstance().getCurrentService();
+      if (terminalTool != null) {
+        terminalTool.cancelCurrentCommand();
+      }
+      results = fail("Terminal command did not complete within " + TERMINAL_COMMAND_TIMEOUT_SECONDS + " seconds");
+    }
 
     // Assert - the outcome depends on the host's terminal, so only the result's shape is verified
     assertNotNull(results);
