@@ -3,11 +3,14 @@
 
 package com.microsoft.copilot.eclipse.ui.chat.services;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -28,6 +31,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.microsoft.copilot.eclipse.core.lsp.CopilotLanguageServerConnection;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.byok.ByokApiKey;
+import com.microsoft.copilot.eclipse.core.lsp.protocol.byok.ByokCustomProviderConfig;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.byok.ByokListApiKeyResponse;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.byok.ByokListModelResponse;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.byok.ByokListProviderConfigParams;
@@ -36,6 +40,7 @@ import com.microsoft.copilot.eclipse.core.lsp.protocol.byok.ByokModel;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.byok.ByokModelProvider;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.byok.ByokProviderConfig;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.byok.ByokStatusResponse;
+import com.microsoft.copilot.eclipse.ui.CopilotUi;
 import com.microsoft.copilot.eclipse.ui.preferences.ByokPreferencePage;
 
 @ExtendWith(MockitoExtension.class)
@@ -44,6 +49,8 @@ class ByokServiceTests {
   private static final long WAIT_TIMEOUT_MS = 5000;
   private static final String OLLAMA_ENDPOINT = "http://localhost:11434";
   private static final String OLLAMA_PROVIDER = ByokModelProvider.OLLAMA.getDisplayName();
+  private static final String OPENAI_COMPATIBLE_URL = "http://localhost:8000/v1";
+  private static final String OPENAI_COMPATIBLE_PROVIDER = ByokModelProvider.OPENAI_COMPATIBLE.getDisplayName();
 
   @Mock
   private CopilotLanguageServerConnection lsConnection;
@@ -151,4 +158,52 @@ class ByokServiceTests {
     return CompletableFuture.completedFuture(response);
   }
 
+  @Test
+  void testConfigureOpenAiCompatible_registersDiscoveredModelsWithBaseUrl() {
+    OpenAiCompatibleModelDiscovery discovery = mock(OpenAiCompatibleModelDiscovery.class);
+    ByokService service = new ByokService(lsConnection, discovery);
+    try {
+      when(lsConnection.saveByokCustomProviderConfig(any()))
+          .thenReturn(completedStatus());
+      when(discovery.listModelIds(OPENAI_COMPATIBLE_URL, null))
+          .thenReturn(CompletableFuture.completedFuture(List.of("local-model")));
+      when(lsConnection.saveByokModel(any()))
+          .thenReturn(completedStatus());
+      configureRefreshResponses(List.of());
+
+      service.configureOpenAiCompatible(OPENAI_COMPATIBLE_URL, " ").join();
+
+      verify(lsConnection).saveByokCustomProviderConfig(new ByokCustomProviderConfig(OPENAI_COMPATIBLE_PROVIDER,
+          ByokService.NO_API_KEY, OPENAI_COMPATIBLE_PROVIDER, "chatCompletions"));
+      verify(lsConnection).saveByokModel(argThat(model -> "local-model".equals(model.getModelId())
+          && OPENAI_COMPATIBLE_PROVIDER.equals(model.getProviderName())
+          && OPENAI_COMPATIBLE_URL.equals(model.getDeploymentUrl()) && model.isRegistered()));
+      assertEquals(OPENAI_COMPATIBLE_URL, service.getOpenAiCompatibleUrl());
+    } finally {
+      service.ensureRealm(service::dispose);
+      CopilotUi.getPlugin().getPreferenceStore().setToDefault("byokOpenAiCompatibleUrl");
+    }
+  }
+
+  @Test
+  void testConfigureOpenAiCompatible_discoveryFailureKeepsEndpoint() {
+    OpenAiCompatibleModelDiscovery discovery = mock(OpenAiCompatibleModelDiscovery.class);
+    ByokService service = new ByokService(lsConnection, discovery);
+    try {
+      when(lsConnection.saveByokCustomProviderConfig(any()))
+          .thenReturn(completedStatus());
+      when(discovery.listModelIds(OPENAI_COMPATIBLE_URL, "secret"))
+          .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("offline")));
+      configureRefreshResponses(List.of());
+
+      assertThrows(CompletionException.class,
+          () -> service.configureOpenAiCompatible(OPENAI_COMPATIBLE_URL, "secret").join());
+
+      assertEquals(OPENAI_COMPATIBLE_URL, service.getOpenAiCompatibleUrl());
+      verify(lsConnection, never()).saveByokModel(any());
+    } finally {
+      service.ensureRealm(service::dispose);
+      CopilotUi.getPlugin().getPreferenceStore().setToDefault("byokOpenAiCompatibleUrl");
+    }
+  }
 }

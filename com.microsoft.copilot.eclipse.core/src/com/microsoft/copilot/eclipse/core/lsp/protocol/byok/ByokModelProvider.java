@@ -13,7 +13,8 @@ public enum ByokModelProvider {
   GROQ("Groq"),
   OPENROUTER("OpenRouter"),
   ANTHROPIC("Anthropic"),
-  OLLAMA("Ollama");
+  OLLAMA("Ollama"),
+  OPENAI_COMPATIBLE("OpenAI Compatible");
 
 
   private final String displayName;
@@ -42,10 +43,18 @@ public enum ByokModelProvider {
   }
 
   /**
+   * Utility to check if a provider display name corresponds to a custom OpenAI-compatible endpoint.
+   */
+  public static boolean isOpenAiCompatible(String providerDisplayName) {
+    return OPENAI_COMPATIBLE.getDisplayName().equals(providerDisplayName);
+  }
+
+  /**
    * Returns whether the provider requires a provider-level API key.
    */
   public static boolean requiresApiKey(String providerDisplayName) {
-    return !isAzure(providerDisplayName) && !isOllama(providerDisplayName);
+    return !isAzure(providerDisplayName) && !isOllama(providerDisplayName)
+        && !isOpenAiCompatible(providerDisplayName);
   }
 
   @Override
