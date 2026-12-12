@@ -20,6 +20,7 @@ import org.eclipse.core.databinding.observable.sideeffect.ISideEffect;
 import org.eclipse.core.databinding.observable.value.IObservableValue;
 import org.eclipse.core.databinding.observable.value.WritableValue;
 import org.eclipse.e4.core.services.events.IEventBroker;
+import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.ui.PlatformUI;
 import org.osgi.service.event.EventHandler;
 
@@ -28,12 +29,15 @@ import com.microsoft.copilot.eclipse.core.events.CopilotEventConstants;
 import com.microsoft.copilot.eclipse.core.lsp.CopilotLanguageServerConnection;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.DidChangeFeatureFlagsParams;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.byok.ByokApiKey;
+import com.microsoft.copilot.eclipse.core.lsp.protocol.byok.ByokCustomProviderConfig;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.byok.ByokDeleteProviderConfigParams;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.byok.ByokListModelParams;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.byok.ByokListProviderConfigParams;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.byok.ByokModel;
+import com.microsoft.copilot.eclipse.core.lsp.protocol.byok.ByokModelCapabilities;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.byok.ByokModelProvider;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.byok.ByokProviderConfig;
+import com.microsoft.copilot.eclipse.ui.CopilotUi;
 import com.microsoft.copilot.eclipse.ui.preferences.ByokPreferencePage;
 
 /**
@@ -41,6 +45,15 @@ import com.microsoft.copilot.eclipse.ui.preferences.ByokPreferencePage;
  * operations.
  */
 public class ByokService extends ChatBaseService {
+
+  /**
+   * Stand-in key for OpenAI-compatible servers that need none; the language server requires a non-empty key.
+   */
+  public static final String NO_API_KEY = "no-api-key";
+  private static final String OPENAI_COMPATIBLE_URL_PREF = "byokOpenAiCompatibleUrl";
+  private static final String CHAT_COMPLETIONS_API = "chatCompletions";
+
+  private final OpenAiCompatibleModelDiscovery modelDiscovery;
 
   // Observable data for UI binding
   private IObservableValue<Map<String, List<ByokModel>>> byokModelsByProviderObservable;
@@ -63,7 +76,12 @@ public class ByokService extends ChatBaseService {
    * Constructor.
    */
   public ByokService(CopilotLanguageServerConnection lsConnection) {
+    this(lsConnection, new OpenAiCompatibleModelDiscovery());
+  }
+
+  ByokService(CopilotLanguageServerConnection lsConnection, OpenAiCompatibleModelDiscovery modelDiscovery) {
     super(lsConnection, null);
+    this.modelDiscovery = modelDiscovery;
 
     this.eventBroker = PlatformUI.getWorkbench().getService(IEventBroker.class);
 
@@ -158,12 +176,16 @@ public class ByokService extends ChatBaseService {
    */
   public CompletableFuture<Void> loadProviderUrls() {
     return lsConnection.listByokProviderConfigs(new ByokListProviderConfigParams(null)).thenAccept(response -> {
-      Map<String, String> providerUrls = response == null || response.providers() == null ? Map.of()
+      Map<String, String> providerUrls = response == null || response.providers() == null ? new HashMap<>()
           : response.providers().stream()
               .filter(config -> config != null && StringUtils.isNotBlank(config.providerName())
                   && StringUtils.isNotBlank(config.url()))
               .collect(Collectors.toMap(ByokProviderConfig::providerName, ByokProviderConfig::url,
-                  (firstUrl, duplicateUrl) -> firstUrl));
+                  (firstUrl, duplicateUrl) -> firstUrl, HashMap::new));
+      String openAiCompatibleUrl = getOpenAiCompatibleUrl();
+      if (StringUtils.isNotBlank(openAiCompatibleUrl)) {
+        providerUrls.put(ByokModelProvider.OPENAI_COMPATIBLE.getDisplayName(), openAiCompatibleUrl);
+      }
       ensureRealm(() -> providerUrlsObservable.setValue(providerUrls));
     });
   }
@@ -228,6 +250,105 @@ public class ByokService extends ChatBaseService {
           updateProviderUrl(providerName, null);
           return refreshData();
         });
+  }
+
+  /**
+   * Save an OpenAI-compatible endpoint, discover its chat models and register them for model selection. When
+   * discovery fails the endpoint stays configured so that models can be added manually.
+   *
+   * @param apiKey API key, or blank when the server needs none
+   */
+  public CompletableFuture<Void> configureOpenAiCompatible(String baseUrl, String apiKey) {
+    String providerName = ByokModelProvider.OPENAI_COMPATIBLE.getDisplayName();
+    String key = StringUtils.isBlank(apiKey) ? NO_API_KEY : apiKey.trim();
+    ByokCustomProviderConfig config = new ByokCustomProviderConfig(providerName, key, providerName,
+        CHAT_COMPLETIONS_API);
+    return lsConnection.saveByokCustomProviderConfig(config).thenCompose(response -> {
+      if (!response.isSuccess()) {
+        String message = response.getMessage() != null ? response.getMessage()
+            : "Failed to save OpenAI-compatible endpoint";
+        return CompletableFuture.failedFuture(new IllegalStateException(message));
+      }
+      setOpenAiCompatibleUrl(baseUrl);
+      updateProviderUrl(providerName, baseUrl);
+      return syncOpenAiCompatibleModels(baseUrl, NO_API_KEY.equals(key) ? null : key);
+    }).handle((unused, error) -> error).thenCompose(error -> refreshData().thenCompose(unused -> error == null
+        ? CompletableFuture.<Void>completedFuture(null) : CompletableFuture.failedFuture(error)));
+  }
+
+  /**
+   * Delete the OpenAI-compatible endpoint, its API key and all of its stored models.
+   */
+  public CompletableFuture<Void> deleteOpenAiCompatibleConfig() {
+    String providerName = ByokModelProvider.OPENAI_COMPATIBLE.getDisplayName();
+    return lsConnection.deleteByokApiKey(new ByokApiKey(providerName, null)).thenCompose(response -> {
+      if (!response.isSuccess()) {
+        String message = response.getMessage() != null ? response.getMessage()
+            : "Failed to delete OpenAI-compatible endpoint";
+        return CompletableFuture.failedFuture(new IllegalStateException(message));
+      }
+      setOpenAiCompatibleUrl(null);
+      updateProviderUrl(providerName, null);
+      return refreshData();
+    });
+  }
+
+  /**
+   * Registers newly discovered models and points the stored models of the provider at the given URL.
+   */
+  private CompletableFuture<Void> syncOpenAiCompatibleModels(String baseUrl, String apiKey) {
+    String providerName = ByokModelProvider.OPENAI_COMPATIBLE.getDisplayName();
+    AtomicReference<List<ByokModel>> localModelsRef = new AtomicReference<>(List.of());
+    ensureRealm(() -> localModelsRef
+        .set(byokModelsByProviderObservable.getValue().getOrDefault(providerName, List.of())));
+    List<ByokModel> moved = new ArrayList<>();
+    Set<String> localIds = new HashSet<>();
+    for (ByokModel localModel : localModelsRef.get()) {
+      localIds.add(localModel.getModelId());
+      if (!baseUrl.equals(localModel.getDeploymentUrl())) {
+        localModel.setDeploymentUrl(baseUrl);
+        moved.add(localModel);
+      }
+    }
+    // Stored models follow the endpoint even when the server cannot list its models.
+    return batchSaveByokModels(moved).thenCompose(unused -> modelDiscovery.listModelIds(baseUrl, apiKey))
+        .thenCompose(modelIds -> batchSaveByokModels(modelIds.stream().filter(id -> !localIds.contains(id))
+            .map(id -> createOpenAiCompatibleModel(id, baseUrl)).toList()));
+  }
+
+  private static ByokModel createOpenAiCompatibleModel(String modelId, String baseUrl) {
+    ByokModel model = new ByokModel();
+    model.setModelId(modelId);
+    model.setProviderName(ByokModelProvider.OPENAI_COMPATIBLE.getDisplayName());
+    model.setDeploymentUrl(baseUrl);
+    model.setRegistered(true);
+    model.setCustomModel(true);
+    ByokModelCapabilities capabilities = new ByokModelCapabilities();
+    capabilities.setName(modelId);
+    capabilities.setToolCalling(true);
+    model.setModelCapabilities(capabilities);
+    return model;
+  }
+
+  /**
+   * Returns the configured OpenAI-compatible base URL, or {@code null}.
+   */
+  public String getOpenAiCompatibleUrl() {
+    String url = getPreferenceStore().getString(OPENAI_COMPATIBLE_URL_PREF);
+    return StringUtils.isBlank(url) ? null : url;
+  }
+
+  private void setOpenAiCompatibleUrl(String url) {
+    IPreferenceStore store = getPreferenceStore();
+    if (url == null) {
+      store.setToDefault(OPENAI_COMPATIBLE_URL_PREF);
+    } else {
+      store.setValue(OPENAI_COMPATIBLE_URL_PREF, url);
+    }
+  }
+
+  private static IPreferenceStore getPreferenceStore() {
+    return CopilotUi.getPlugin().getPreferenceStore();
   }
 
   private void updateProviderUrl(String providerName, String endpointUrl) {
@@ -341,6 +462,14 @@ public class ByokService extends ChatBaseService {
   public CompletableFuture<Void> reloadProvider(String providerName) {
     if (ByokModelProvider.isAzure(providerName)) {
       return loadLocalModels();
+    }
+
+    if (ByokModelProvider.isOpenAiCompatible(providerName)) {
+      String baseUrl = getOpenAiCompatibleUrl();
+      if (baseUrl == null) {
+        return CompletableFuture.completedFuture(null);
+      }
+      return syncOpenAiCompatibleModels(baseUrl, getOpenAiCompatibleApiKey()).thenCompose(unused -> loadLocalModels());
     }
 
     if (ByokModelProvider.isOllama(providerName)) {
@@ -473,6 +602,13 @@ public class ByokService extends ChatBaseService {
     AtomicBoolean anyChanged = new AtomicBoolean(false);
     CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
     for (String providerName : providersToFetch) {
+      if (ByokModelProvider.isOpenAiCompatible(providerName)) {
+        String baseUrl = getOpenAiCompatibleUrl();
+        if (baseUrl != null) {
+          chain = chain.thenCompose(unused -> syncOpenAiCompatibleModels(baseUrl, getOpenAiCompatibleApiKey()));
+        }
+        continue;
+      }
       chain = chain.thenCompose(unused -> fetchProviderModels(providerName).thenAccept(changed -> {
         if (Boolean.TRUE.equals(changed)) {
           anyChanged.set(true);
@@ -480,6 +616,14 @@ public class ByokService extends ChatBaseService {
       }));
     }
     return chain.thenApply(unused -> anyChanged.get());
+  }
+
+  private String getOpenAiCompatibleApiKey() {
+    AtomicReference<String> keyRef = new AtomicReference<>();
+    ensureRealm(() -> keyRef
+        .set(apiKeysObservable.getValue().get(ByokModelProvider.OPENAI_COMPATIBLE.getDisplayName())));
+    String key = keyRef.get();
+    return StringUtils.isBlank(key) || NO_API_KEY.equals(key) ? null : key;
   }
 
   private void notifyModelUpdate(Map<String, List<ByokModel>> models) {

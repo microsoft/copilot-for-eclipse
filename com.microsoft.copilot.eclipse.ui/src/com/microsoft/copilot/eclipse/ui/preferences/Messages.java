@@ -36,6 +36,10 @@ public class Messages extends NLS {
   public static String preferences_page_byok_ollama_dialog_title;
   public static String preferences_page_byok_ollama_create_dialog_title;
   public static String preferences_page_byok_ollama_endpoint;
+  public static String preferences_page_byok_openaiCompatible_dialog_title;
+  public static String preferences_page_byok_openaiCompatible_create_dialog_title;
+  public static String preferences_page_byok_openaiCompatible_baseUrl;
+  public static String preferences_page_byok_openaiCompatible_apiKey;
   public static String preferences_page_byok_addModel_displayName;
   public static String preferences_page_byok_addModel_supportVision;
   public static String preferences_page_byok_addModel_supportToolCalling;
