@@ -206,4 +206,37 @@ class ByokServiceTests {
       CopilotUi.getPlugin().getPreferenceStore().setToDefault("byokOpenAiCompatibleUrl");
     }
   }
+
+  @Test
+  void testConfigureOpenAiCompatible_changedEndpointMovesStoredModelsWithoutDiscovery() {
+    String newUrl = "http://localhost:9000/v1";
+    ByokModel storedModel = createOpenAiCompatibleModel("local-model", OPENAI_COMPATIBLE_URL);
+    OpenAiCompatibleModelDiscovery discovery = mock(OpenAiCompatibleModelDiscovery.class);
+    ByokService service = new ByokService(lsConnection, discovery);
+    try {
+      configureRefreshResponses(List.of(storedModel));
+      service.loadLocalModels().join();
+      when(lsConnection.saveByokCustomProviderConfig(any())).thenReturn(completedStatus());
+      when(lsConnection.saveByokModel(any())).thenReturn(completedStatus());
+      when(discovery.listModelIds(newUrl, null))
+          .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("unsupported")));
+
+      assertThrows(CompletionException.class, () -> service.configureOpenAiCompatible(newUrl, "").join());
+
+      verify(lsConnection).saveByokModel(argThat(model -> "local-model".equals(model.getModelId())
+          && newUrl.equals(model.getDeploymentUrl())));
+    } finally {
+      service.ensureRealm(service::dispose);
+      CopilotUi.getPlugin().getPreferenceStore().setToDefault("byokOpenAiCompatibleUrl");
+    }
+  }
+
+  private static ByokModel createOpenAiCompatibleModel(String modelId, String deploymentUrl) {
+    ByokModel model = new ByokModel();
+    model.setModelId(modelId);
+    model.setProviderName(OPENAI_COMPATIBLE_PROVIDER);
+    model.setDeploymentUrl(deploymentUrl);
+    model.setRegistered(true);
+    return model;
+  }
 }

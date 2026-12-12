@@ -298,26 +298,22 @@ public class ByokService extends ChatBaseService {
    */
   private CompletableFuture<Void> syncOpenAiCompatibleModels(String baseUrl, String apiKey) {
     String providerName = ByokModelProvider.OPENAI_COMPATIBLE.getDisplayName();
-    return modelDiscovery.listModelIds(baseUrl, apiKey).thenCompose(modelIds -> {
-      AtomicReference<List<ByokModel>> localModelsRef = new AtomicReference<>(List.of());
-      ensureRealm(() -> localModelsRef
-          .set(byokModelsByProviderObservable.getValue().getOrDefault(providerName, List.of())));
-      List<ByokModel> toSave = new ArrayList<>();
-      Set<String> localIds = new HashSet<>();
-      for (ByokModel localModel : localModelsRef.get()) {
-        localIds.add(localModel.getModelId());
-        if (!baseUrl.equals(localModel.getDeploymentUrl())) {
-          localModel.setDeploymentUrl(baseUrl);
-          toSave.add(localModel);
-        }
+    AtomicReference<List<ByokModel>> localModelsRef = new AtomicReference<>(List.of());
+    ensureRealm(() -> localModelsRef
+        .set(byokModelsByProviderObservable.getValue().getOrDefault(providerName, List.of())));
+    List<ByokModel> moved = new ArrayList<>();
+    Set<String> localIds = new HashSet<>();
+    for (ByokModel localModel : localModelsRef.get()) {
+      localIds.add(localModel.getModelId());
+      if (!baseUrl.equals(localModel.getDeploymentUrl())) {
+        localModel.setDeploymentUrl(baseUrl);
+        moved.add(localModel);
       }
-      for (String modelId : modelIds) {
-        if (!localIds.contains(modelId)) {
-          toSave.add(createOpenAiCompatibleModel(modelId, baseUrl));
-        }
-      }
-      return batchSaveByokModels(toSave);
-    });
+    }
+    // Stored models follow the endpoint even when the server cannot list its models.
+    return batchSaveByokModels(moved).thenCompose(unused -> modelDiscovery.listModelIds(baseUrl, apiKey))
+        .thenCompose(modelIds -> batchSaveByokModels(modelIds.stream().filter(id -> !localIds.contains(id))
+            .map(id -> createOpenAiCompatibleModel(id, baseUrl)).toList()));
   }
 
   private static ByokModel createOpenAiCompatibleModel(String modelId, String baseUrl) {
