@@ -20,6 +20,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.IWorkbench;
+import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.handlers.HandlerUtil;
 import org.eclipse.ui.handlers.IHandlerService;
@@ -38,6 +39,14 @@ public class OpenQuickStartHandler extends AbstractHandler {
   @Override
   public Object execute(ExecutionEvent event) throws ExecutionException {
     Shell parentShell = HandlerUtil.getActiveShell(event);
+    if (parentShell == null) {
+      // Without a parent the dialog survives the workbench window and blocks shutdown when Eclipse is not active.
+      IWorkbenchWindow window = HandlerUtil.getActiveWorkbenchWindow(event);
+      if (window == null && PlatformUI.getWorkbench().getWorkbenchWindowCount() > 0) {
+        window = PlatformUI.getWorkbench().getWorkbenchWindows()[0];
+      }
+      parentShell = window != null ? window.getShell() : null;
+    }
 
     QuickStartDialog dialog = new QuickStartDialog(parentShell);
     dialog.open();
