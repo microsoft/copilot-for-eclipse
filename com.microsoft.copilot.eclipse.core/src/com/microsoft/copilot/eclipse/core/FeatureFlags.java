@@ -3,6 +3,8 @@
 
 package com.microsoft.copilot.eclipse.core;
 
+import com.microsoft.copilot.eclipse.core.utils.PlatformUtils;
+
 /**
  * Class to manage feature flags for the Copilot plugin. This class allows enabling or disabling features.
  */
@@ -15,7 +17,8 @@ public class FeatureFlags {
 
   private boolean clientPreviewFeatureEnabled = true;
 
-  private boolean mcpContributionPointEnabled = false;
+  // The language server only reads managed policies on Windows and macOS and sends no policy elsewhere.
+  private boolean mcpContributionPointEnabled = !PlatformUtils.isWindows() && !PlatformUtils.isMac();
 
   private boolean customAgentPolicyEnabled = true;
 
