@@ -4,6 +4,7 @@
 package com.microsoft.copilot.eclipse.ui.chat;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -14,6 +15,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import org.apache.commons.lang3.StringUtils;
 import org.eclipse.e4.core.services.events.IEventBroker;
@@ -155,6 +157,29 @@ public class ChatContentViewer extends Composite {
     this.serviceManager = serviceManager;
 
     this.autoScrollEnabled = true;
+  }
+
+  private Stream<BaseTurnWidget> messageTurns() {
+    // Use layout order. A streamed turn can have several entries in the turn lookup map.
+    return Arrays.stream(cmpContent.getChildren()).filter(BaseTurnWidget.class::isInstance)
+        .map(BaseTurnWidget.class::cast).filter(BaseTurnWidget::hasMarkdown);
+  }
+
+  boolean hasMessages() {
+    return messageTurns().findAny().isPresent();
+  }
+
+  String getConversationMarkdown() {
+    StringBuilder conversation = new StringBuilder();
+    messageTurns().forEach(turn -> {
+      if (!conversation.isEmpty()) {
+        conversation.append("\n\n");
+      }
+      String role = turn.isCopilot ? Messages.chat_turnWidget_copilot : Messages.chat_turnWidget_user;
+      conversation.append("## ").append(role).append("\n\n");
+      turn.appendMarkdownTo(conversation);
+    });
+    return conversation.toString();
   }
 
   /**

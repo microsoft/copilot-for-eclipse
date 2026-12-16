@@ -11,6 +11,7 @@ import org.eclipse.osgi.util.NLS;
 public final class Messages extends NLS {
   private static final String BUNDLE_NAME = "com.microsoft.copilot.eclipse.ui.chat.messages"; //$NON-NLS-1$
 
+  public static String chat_copyConversation;
   public static String chat_chatContentView_errorTemplate;
   public static String chat_toolCall_genericError;
   public static String chat_toolCall_errorTemplate;

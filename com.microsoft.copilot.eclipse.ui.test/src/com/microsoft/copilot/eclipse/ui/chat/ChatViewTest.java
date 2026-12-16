@@ -3,6 +3,9 @@
 
 package com.microsoft.copilot.eclipse.ui.chat;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -11,6 +14,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.List;
 
+import org.eclipse.jface.action.Action;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Display;
@@ -20,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.microsoft.copilot.eclipse.core.AuthStatusManager;
@@ -93,6 +98,34 @@ class ChatViewTest {
     verify(mockChatContentViewer).getLatestOrCreateNewTurnWidget("valid-turn", false, true);
     verify(mockTurnWidget).appendMessage("hello");
     verify(mockTurnWidget).flushMessageBuffer();
+  }
+
+  @Test
+  void testCopyConversation_onlyCopiesAvailableMessages() throws Exception {
+    setFieldValue(chatView, "chatContentViewer", mockChatContentViewer);
+    Field field = ChatView.class.getDeclaredField("copyConversation");
+    field.setAccessible(true);
+    Action copy = (Action) field.get(chatView);
+    Method update = ChatView.class.getDeclaredMethod("updateCopyConversation");
+    update.setAccessible(true);
+
+    try (MockedStatic<SwtUtils> clipboard = mockStatic(SwtUtils.class)) {
+      update.invoke(chatView);
+      assertFalse(copy.isEnabled());
+      copy.run();
+      clipboard.verifyNoInteractions();
+
+      when(mockChatContentViewer.hasMessages()).thenReturn(true);
+      when(mockChatContentViewer.getConversationMarkdown()).thenReturn("## User\n\nHello");
+      update.invoke(chatView);
+      assertTrue(copy.isEnabled());
+      copy.run();
+      clipboard.verify(() -> SwtUtils.copyToClipboard(mockChatContentViewer, "## User\n\nHello"));
+
+      setFieldValue(chatView, "isChatHistoryVisible", true);
+      update.invoke(chatView);
+      assertFalse(copy.isEnabled());
+    }
   }
 
   private void setFieldValue(Object target, String fieldName, Object value) {

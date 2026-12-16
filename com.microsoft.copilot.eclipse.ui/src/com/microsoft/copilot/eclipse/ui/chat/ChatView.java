@@ -24,6 +24,7 @@ import org.eclipse.core.runtime.jobs.JobChangeAdapter;
 import org.eclipse.debug.core.DebugPlugin;
 import org.eclipse.e4.core.services.events.IEventBroker;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jface.action.Action;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.lsp4e.LSPEclipseUtils;
 import org.eclipse.lsp4j.Range;
@@ -36,6 +37,7 @@ import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.IPartListener2;
+import org.eclipse.ui.ISharedImages;
 import org.eclipse.ui.IWorkbenchPartReference;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.contexts.IContextActivation;
@@ -116,6 +118,14 @@ public class ChatView extends ViewPart implements ChatProgressListener, MessageL
   private HandoffContainer handoffContainer;
   private ActionBar actionBar;
   private ChatContentViewer chatContentViewer;
+  private final Action copyConversation = new Action(Messages.chat_copyConversation) {
+    @Override
+    public void run() {
+      if (isEnabled()) {
+        SwtUtils.copyToClipboard(chatContentViewer, chatContentViewer.getConversationMarkdown());
+      }
+    }
+  };
   private Composite loadingViewer;
   private Composite noSubscriptionViewer;
   private Composite beforeLoginWelcomeViewer;
@@ -172,6 +182,11 @@ public class ChatView extends ViewPart implements ChatProgressListener, MessageL
   @Override
   public void createPartControl(Composite parent) {
     this.parent = parent;
+    copyConversation.setEnabled(false);
+    copyConversation.setImageDescriptor(PlatformUI.getWorkbench().getSharedImages()
+        .getImageDescriptor(ISharedImages.IMG_TOOL_COPY));
+    getViewSite().getActionBars().getToolBarManager().add(copyConversation);
+
     GridLayout layout = new GridLayout(1, true);
     layout.verticalSpacing = 0;
     layout.marginWidth = 0;
@@ -784,7 +799,13 @@ public class ChatView extends ViewPart implements ChatProgressListener, MessageL
   private void createConversationPage() {
     clearChatView(this.contentWrapper);
     this.chatContentViewer = new ChatContentViewer(this.contentWrapper, SWT.NONE, this.chatServiceManager);
+    chatContentViewer.addDisposeListener(event -> copyConversation.setEnabled(false));
     this.chatContentViewer.requestLayout();
+  }
+
+  private void updateCopyConversation() {
+    copyConversation.setEnabled(!isChatHistoryVisible && chatContentViewer != null
+        && !chatContentViewer.isDisposed() && chatContentViewer.hasMessages());
   }
 
   /**
@@ -1233,6 +1254,7 @@ public class ChatView extends ViewPart implements ChatProgressListener, MessageL
       // TODO: Move to createPartControl...eventBroker.subscribe(CopilotEventConstants.TOPIC_CHAT_ON_SEND...(line 114)
       // after the refactor.
       this.chatContentViewer.startNewTurn(workDoneToken, message);
+      updateCopyConversation();
     }
   }
 
@@ -1807,6 +1829,7 @@ public class ChatView extends ViewPart implements ChatProgressListener, MessageL
     chatHistoryViewer.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
 
     isChatHistoryVisible = true;
+    updateCopyConversation();
     contentWrapper.requestLayout();
   }
 
@@ -1852,6 +1875,7 @@ public class ChatView extends ViewPart implements ChatProgressListener, MessageL
     }
 
     isChatHistoryVisible = false;
+    updateCopyConversation();
     contentWrapper.requestLayout();
   }
 
@@ -1955,6 +1979,7 @@ public class ChatView extends ViewPart implements ChatProgressListener, MessageL
     for (AbstractTurnData turn : turns) {
       restoreTurn(turn);
     }
+    updateCopyConversation();
   }
 
   /**
