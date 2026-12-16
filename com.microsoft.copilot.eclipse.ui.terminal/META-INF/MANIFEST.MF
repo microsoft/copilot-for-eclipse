@@ -1,3 +1,4 @@
+Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: com.microsoft.copilot.eclipse.ui.terminal
 Bundle-SymbolicName: com.microsoft.copilot.eclipse.ui.terminal;singleton:=true
