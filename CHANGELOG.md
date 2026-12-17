@@ -5,13 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 0.22.2
 ### Changed
 - Made the terminal integration a regular plug-in. It requires the mandatory Eclipse terminal bundles (`org.eclipse.terminal`),
   which are included in the Eclipse SDK and all Eclipse IDE distributions (EPP packages). Other installations can add
   them from the [Eclipse 2025-12 update site](https://download.eclipse.org/releases/2025-12/). The "Terminal Support
   Unavailable" dialog was removed. [PR#471](https://github.com/microsoft/copilot-for-eclipse/pull/471),
   contributed by [@travkin79](https://github.com/travkin79)
+
+### Fixed
+- Fix Kimi K3.1 Pro thinking-mode requests by updating the bundled Copilot Language Server. [microsoft/copilot-intellij#21296](https://github.com/microsoft/copilot-intellij/issues/21296)
 
 ### Removed
 - Removed TM Terminal support (`com.microsoft.copilot.eclipse.ui.terminal.tm`).
