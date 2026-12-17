@@ -8,19 +8,31 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.ByteArrayInputStream;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
+import org.eclipse.core.resources.IFile;
+import org.eclipse.core.resources.IProject;
+import org.eclipse.core.resources.IProjectDescription;
+import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.preference.IPreferenceStore;
+import org.eclipse.lsp4j.WorkspaceFolder;
 import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.PlatformUI;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
@@ -35,6 +47,8 @@ import com.microsoft.copilot.eclipse.ui.CopilotUi;
 import com.microsoft.copilot.eclipse.ui.preferences.LanguageServerSettingManager;
 
 class ChatCompletionServiceTest {
+
+  private static final String TEST_PROJECT_NAME = "ChatCompletionServiceTestProject";
 
   private static CopilotLanguageServerConnection mockLsConnection;
 
@@ -90,6 +104,112 @@ class ChatCompletionServiceTest {
     if (platformUiMock != null) {
       platformUiMock.close();
     }
+  }
+
+  @BeforeEach
+  void resetInvocations() throws Exception {
+    deleteTestProject();
+    awaitRefresh();
+    Mockito.clearInvocations(mockLsConnection);
+  }
+
+  @AfterEach
+  void cleanUpProject() throws Exception {
+    deleteTestProject();
+    awaitRefresh();
+  }
+
+  @Test
+  void testProjectAddedTriggersTemplateRefresh() throws Exception {
+    IProject project = ResourcesPlugin.getWorkspace().getRoot().getProject(TEST_PROJECT_NAME);
+    project.create(null);
+    project.open(null);
+    awaitRefresh();
+
+    assertTrue(lastFetchedFolderNames().contains(TEST_PROJECT_NAME));
+  }
+
+  @Test
+  void testProjectCloseAndOpenTriggerTemplateRefresh() throws Exception {
+    IProject project = createAndOpenTestProject();
+
+    Mockito.clearInvocations(mockLsConnection);
+    project.close(null);
+    awaitRefresh();
+    assertFalse(lastFetchedFolderNames().contains(TEST_PROJECT_NAME));
+
+    Mockito.clearInvocations(mockLsConnection);
+    project.open(null);
+    awaitRefresh();
+    assertTrue(lastFetchedFolderNames().contains(TEST_PROJECT_NAME));
+  }
+
+  @Test
+  void testProjectRemovedTriggersTemplateRefresh() throws Exception {
+    createAndOpenTestProject();
+
+    Mockito.clearInvocations(mockLsConnection);
+    deleteTestProject();
+    awaitRefresh();
+
+    assertFalse(lastFetchedFolderNames().contains(TEST_PROJECT_NAME));
+  }
+
+  @Test
+  void testProjectDescriptionChangeTriggersTemplateRefresh() throws Exception {
+    IProject project = createAndOpenTestProject();
+
+    Mockito.clearInvocations(mockLsConnection);
+    IProjectDescription description = project.getDescription();
+    description.setComment("changed");
+    project.setDescription(description, null);
+    awaitRefresh();
+
+    // The folder list only carries name and location, so it is unchanged; the project must still be listed.
+    assertTrue(lastFetchedFolderNames().contains(TEST_PROJECT_NAME));
+  }
+
+  @Test
+  void testNonProjectChangeDoesNotTriggerTemplateRefresh() throws Exception {
+    IProject project = createAndOpenTestProject();
+
+    Mockito.clearInvocations(mockLsConnection);
+    IFile file = project.getFile("file.txt");
+    file.create(new ByteArrayInputStream("content".getBytes()), true, null);
+    file.setContents(new ByteArrayInputStream("changed".getBytes()), true, false, null);
+    awaitRefresh();
+
+    verify(mockLsConnection, never()).listConversationTemplates(any());
+  }
+
+  private IProject createAndOpenTestProject() throws Exception {
+    IProject project = ResourcesPlugin.getWorkspace().getRoot().getProject(TEST_PROJECT_NAME);
+    project.create(null);
+    project.open(null);
+    awaitRefresh();
+    return project;
+  }
+
+  private void deleteTestProject() throws Exception {
+    IProject project = ResourcesPlugin.getWorkspace().getRoot().getProject(TEST_PROJECT_NAME);
+    if (project.exists()) {
+      project.delete(true, true, null);
+    }
+  }
+
+  /**
+   * Resource change listeners run synchronously at the end of the workspace operation, so by the time the operation
+   * returns the refresh job has already been scheduled and can be joined.
+   */
+  private void awaitRefresh() throws Exception {
+    Job.getJobManager().join(ChatCompletionService.REFRESH_JOB_FAMILY, null);
+  }
+
+  private List<String> lastFetchedFolderNames() {
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<List<WorkspaceFolder>> captor = ArgumentCaptor.forClass(List.class);
+    verify(mockLsConnection, atLeastOnce()).listConversationTemplates(captor.capture());
+    return captor.getValue().stream().map(WorkspaceFolder::getName).toList();
   }
 
   @Test
