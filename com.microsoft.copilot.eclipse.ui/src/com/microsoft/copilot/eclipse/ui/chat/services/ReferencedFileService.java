@@ -27,6 +27,7 @@ import org.eclipse.lsp4e.LSPEclipseUtils;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
 import org.eclipse.ui.IEditorPart;
+import org.eclipse.ui.IEditorReference;
 import org.eclipse.ui.IPartListener2;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.IWorkbenchPart;
@@ -104,19 +105,37 @@ public class ReferencedFileService extends ChatBaseService implements IReference
 
       @Override
       public void partClosed(IWorkbenchPartReference partRef) {
-        IWorkbenchPage page = UiUtils.getActivePage();
-        if (page == null || page.getEditorReferences().length == 0) {
-          ensureRealm(() -> {
-            currentFileObservable.setValue(null);
-            currentSelectionObservable.setValue(null);
-          });
-        }
+        clearCurrentFileIfNoEditorsOpen(partRef);
         untrackSelectionInEditor(partRef);
       }
     };
     registerPartListener();
   }
 
+  /**
+   * Clears the current file and selection when the closed part was the last open editor. The closed part may still be
+   * listed by the page while the listener runs (e.g. when it was closed while another view was active), so it is
+   * excluded explicitly.
+   */
+  private void clearCurrentFileIfNoEditorsOpen(IWorkbenchPartReference closedRef) {
+    IWorkbenchPage page = UiUtils.getActivePage();
+    boolean hasOtherEditors = false;
+    if (page != null) {
+      for (IEditorReference editorRef : page.getEditorReferences()) {
+        if (editorRef != closedRef) {
+          hasOtherEditors = true;
+          break;
+        }
+      }
+    }
+    if (!hasOtherEditors) {
+      ensureRealm(() -> {
+        currentFileObservable.setValue(null);
+        currentSelectionObservable.setValue(null);
+      });
+    }
+  }
+  
   @Override
   public IFile getCurrentFile() {
     final AtomicReference<IFile> result = new AtomicReference<>();
