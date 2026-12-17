@@ -53,7 +53,7 @@ class WorkspaceUtilsTests {
 
   @Test
   void testIsGitRepository_withGitFile() throws IOException {
-    // Create a .git file instead of directory
+    // An empty .git file is not a gitdir link
     Path gitFile = tempDir.resolve(".git");
     Files.createFile(gitFile);
 
@@ -65,6 +65,20 @@ class WorkspaceUtilsTests {
     when(projectLocation.toFile()).thenReturn(tempDir.toFile());
 
     assertFalse(WorkspaceUtils.isGitRepository(project));
+  }
+
+  @Test
+  void testIsGitRepository_withLinkedWorktreeGitFile() throws IOException {
+    Files.writeString(tempDir.resolve(".git"), "gitdir: /repo/.git/worktrees/feature\n");
+
+    IProject project = mock(IProject.class);
+    IPath projectLocation = mock(IPath.class);
+
+    when(project.isAccessible()).thenReturn(true);
+    when(project.getLocation()).thenReturn(projectLocation);
+    when(projectLocation.toFile()).thenReturn(tempDir.toFile());
+
+    assertTrue(WorkspaceUtils.isGitRepository(project));
   }
 
   @Test
