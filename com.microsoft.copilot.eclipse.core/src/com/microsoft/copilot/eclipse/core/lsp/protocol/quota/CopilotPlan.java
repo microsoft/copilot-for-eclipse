@@ -11,6 +11,8 @@ public enum CopilotPlan {
 
   /**
    * Returns whether this plan is managed by an organization.
+   *
+   * @return {@code true} if this plan is managed by an organization.
    */
   public boolean isOrganizationPlan() {
     return this == business || this == enterprise || this == access_pay_as_you_go;
