@@ -3,9 +3,13 @@
 
 package com.microsoft.copilot.eclipse.ui.chat;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.apache.commons.lang3.StringUtils;
 import org.eclipse.e4.core.services.events.IEventBroker;
@@ -45,6 +49,8 @@ import com.microsoft.copilot.eclipse.ui.utils.UiUtils;
  * Base class for a custom widget that displays a turn.
  */
 public abstract class BaseTurnWidget extends Composite {
+  private static final Pattern MARKDOWN_FENCE = Pattern.compile("(?m)^ {0,3}(```+|~~~+)(.*)$");
+
   protected static final String CODE_BLOCK_ANNOTATION = "```";
 
   protected ChatServiceManager serviceManager;
@@ -57,6 +63,11 @@ public abstract class BaseTurnWidget extends Composite {
   protected Map<String, SubagentMessageBlock> subagentBlocks;
 
   // Data
+  private record NestedReply(int offset, BaseTurnWidget turn) {
+  }
+
+  private final List<NestedReply> nestedReplies = new ArrayList<>();
+  private final StringBuilder markdown = new StringBuilder();
   protected StringBuilder messageBuffer;
   protected StringBuilder mdContentBuilder;
   protected boolean inCodeBlock;
@@ -219,6 +230,57 @@ public abstract class BaseTurnWidget extends Composite {
    */
   protected abstract Label createAvatarLabel(Composite parent);
 
+  boolean hasMarkdown() {
+    return StringUtils.isNotBlank(markdown) || nestedReplies.stream().anyMatch(reply -> reply.turn().hasMarkdown());
+  }
+
+  void appendMarkdownTo(StringBuilder output) {
+    int start = 0;
+    for (NestedReply reply : nestedReplies) {
+      if (reply.turn().hasMarkdown()) {
+        output.append(markdown, start, reply.offset()).append("\n\n");
+        reply.turn().appendMarkdownTo(output);
+        output.append("\n\n");
+        start = reply.offset();
+      }
+    }
+    output.append(markdown, start, markdown.length());
+    // A cancelled response must not put the next speaker inside a code block. Match the opening
+    // fence length because a shorter fence can be literal code inside a longer one.
+    Matcher matcher = MARKDOWN_FENCE.matcher(markdown);
+    String open = null;
+    while (matcher.find()) {
+      String fence = matcher.group(1);
+      if (open == null) {
+        open = fence;
+      } else if (fence.startsWith(open) && matcher.group(2).isBlank()) {
+        open = null;
+      }
+    }
+    if (open != null) {
+      if (output.charAt(output.length() - 1) != '\n') {
+        output.append('\n');
+      }
+      output.append(open);
+    }
+  }
+
+  private void separateMarkdownBlocks() {
+    if (!markdown.isEmpty() && markdown.charAt(markdown.length() - 1) != '\n') {
+      markdown.append("\n\n");
+    }
+  }
+
+  private SubagentMessageBlock createSubagentBlock(String id, AgentToolCall toolCall) {
+    SubagentMessageBlock block = new SubagentMessageBlock(this, SWT.NONE, serviceManager, id, toolCall);
+    block.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, false));
+    subagentBlocks.put(id, block);
+    // History can populate a nested reply after the rest of the parent has been restored.
+    nestedReplies.add(new NestedReply(markdown.length(), block.getSubagentTurnWidget()));
+    requestLayout();
+    return block;
+  }
+
   /**
    * Add a message to the turn.
    *
@@ -235,6 +297,8 @@ public abstract class BaseTurnWidget extends Composite {
       return;
     }
 
+    // Keep the original Markdown before rendering splits it across text and code widgets.
+    markdown.append(message);
     messageBuffer.append(message);
     int newlineIndex;
     while ((newlineIndex = messageBuffer.indexOf("\n")) != -1) {
@@ -277,6 +341,7 @@ public abstract class BaseTurnWidget extends Composite {
     }
 
     reset();
+    separateMarkdownBlocks();
 
     // We will skip updating status here, if the cancelled event is already handled in
     // InvokeToolConfirmationDialog.cancelConfirmation()
@@ -324,10 +389,7 @@ public abstract class BaseTurnWidget extends Composite {
         if (currentSubagentBlock == null) {
           reset();
           inSubagentBlock = true;
-          currentSubagentBlock = new SubagentMessageBlock(this, SWT.NONE, serviceManager, toolCall.getId(), toolCall);
-          currentSubagentBlock.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, false));
-          subagentBlocks.put(toolCall.getId(), currentSubagentBlock);
-          requestLayout();
+          currentSubagentBlock = createSubagentBlock(toolCall.getId(), toolCall);
         }
         break;
       case "completed":
@@ -340,11 +402,7 @@ public abstract class BaseTurnWidget extends Composite {
         } else if (!subagentBlocks.containsKey(toolCall.getId())) {
           // Restoration path: create a completed subagent block for later content injection
           reset();
-          SubagentMessageBlock block = new SubagentMessageBlock(this, SWT.NONE, serviceManager, toolCall.getId(),
-              toolCall);
-          block.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, false));
-          subagentBlocks.put(toolCall.getId(), block);
-          requestLayout();
+          createSubagentBlock(toolCall.getId(), toolCall);
         }
         break;
       case "cancelled":
@@ -392,10 +450,7 @@ public abstract class BaseTurnWidget extends Composite {
     // Find existing SubagentMessageBlock or create one for restoration
     SubagentMessageBlock block = subagentBlocks.get(toolCallId);
     if (block == null) {
-      block = new SubagentMessageBlock(this, SWT.NONE, serviceManager, toolCallId, null);
-      block.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, false));
-      subagentBlocks.put(toolCallId, block);
-      requestLayout();
+      block = createSubagentBlock(toolCallId, null);
     }
 
     // Append subagent's content into the block
@@ -648,6 +703,17 @@ public abstract class BaseTurnWidget extends Composite {
    */
   protected void createAgentMessageWidget(CodingAgentMessageRequestParams params) {
     new AgentMessageWidget(this, SWT.BOTTOM, params);
+    separateMarkdownBlocks();
+    if (StringUtils.isNotBlank(params.getTitle())) {
+      markdown.append("**").append(params.getTitle()).append("**\n\n");
+    }
+    if (StringUtils.isNotBlank(params.getDescription())) {
+      markdown.append(params.getDescription()).append("\n\n");
+    }
+    if (StringUtils.isNotBlank(params.getPrLink())) {
+      markdown.append(params.getPrLink());
+    }
+    separateMarkdownBlocks();
     requestLayout();
   }
 
@@ -711,6 +777,8 @@ public abstract class BaseTurnWidget extends Composite {
   @Override
   public void dispose() {
     super.dispose();
+    markdown.setLength(0);
+    nestedReplies.clear();
     if (messageBuffer != null) {
       messageBuffer.setLength(0);
     }
