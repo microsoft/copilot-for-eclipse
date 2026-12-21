@@ -3,8 +3,12 @@
 
 package com.microsoft.copilot.eclipse.core.utils;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -101,10 +105,10 @@ public class WorkspaceUtils {
   }
 
   /**
-   * Check if a project is a git repository by looking for the .git folder.
+   * Check if a project is the root of a git repository, a linked worktree or a submodule.
    *
    * @param project the project to check
-   * @return true if the project contains a .git folder, false otherwise
+   * @return true if the project contains a .git folder or a .git file pointing to one, false otherwise
    */
   public static boolean isGitRepository(IProject project) {
     if (project == null || !project.isAccessible()) {
@@ -118,8 +122,20 @@ public class WorkspaceUtils {
       return false;
     }
 
-    File gitFolder = new File(location.toFile(), ".git");
-    return gitFolder.exists() && gitFolder.isDirectory();
+    File git = new File(location.toFile(), ".git");
+    if (git.isDirectory()) {
+      return true;
+    }
+    // Linked worktrees and submodules have a .git file containing "gitdir: <path>"
+    if (!git.isFile()) {
+      return false;
+    }
+    try (BufferedReader reader = Files.newBufferedReader(git.toPath(), StandardCharsets.UTF_8)) {
+      String firstLine = reader.readLine();
+      return firstLine != null && firstLine.startsWith("gitdir:");
+    } catch (IOException e) {
+      return false;
+    }
   }
 
 }
