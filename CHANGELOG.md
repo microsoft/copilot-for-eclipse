@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed TM Terminal support (`com.microsoft.copilot.eclipse.ui.terminal.tm`).
   [PR#471](https://github.com/microsoft/copilot-for-eclipse/pull/471), contributed by [@travkin79](https://github.com/travkin79)
 
+## 0.22.2
+### Changed
+- Update the bundled Copilot Language Server from 1.574.1 to 1.580.5. [PR#552](https://github.com/microsoft/copilot-for-eclipse/pull/552)
+
 ## 0.22.1
 ### Added
 - Support the organization-managed Copilot Access plan and quota presentation. [PR#531](https://github.com/microsoft/copilot-for-eclipse/pull/531)
