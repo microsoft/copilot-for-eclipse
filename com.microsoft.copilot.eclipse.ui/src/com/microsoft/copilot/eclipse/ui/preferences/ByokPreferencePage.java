@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.commons.lang3.StringUtils;
 import org.eclipse.core.runtime.IProgressMonitor;
@@ -510,13 +511,15 @@ public class ByokPreferencePage extends PreferencePage implements IWorkbenchPref
     if (providerName != null) {
       boolean hasApiKeyForProvider = byProviderApiKeys.containsKey(providerName);
       canManageApiKey = ByokModelProvider.requiresApiKey(providerName) && hasApiKeyForProvider;
-      canManageEndpoint = ByokModelProvider.isOllama(providerName) && byProviderUrls.containsKey(providerName);
+      // The OpenAI-compatible endpoint is configured once its provider key is saved, even before it has models.
+      canManageEndpoint = ByokModelProvider.isOpenAiCompatible(providerName) ? hasApiKeyForProvider
+          : usesProviderUrl(providerName) && byProviderUrls.containsKey(providerName);
     }
 
-    changeApiButton.setText(ByokModelProvider.isOllama(providerName)
-        ? Messages.preferences_page_byok_changeEndpoint_button : Messages.preferences_page_byok_changeApi_button);
-    deleteApiButton.setText(ByokModelProvider.isOllama(providerName)
-        ? Messages.preferences_page_byok_deleteEndpoint_button : Messages.preferences_page_byok_deleteApi_button);
+    changeApiButton.setText(usesProviderUrl(providerName) ? Messages.preferences_page_byok_changeEndpoint_button
+        : Messages.preferences_page_byok_changeApi_button);
+    deleteApiButton.setText(usesProviderUrl(providerName) ? Messages.preferences_page_byok_deleteEndpoint_button
+        : Messages.preferences_page_byok_deleteApi_button);
 
     changeApiButton.setEnabled(canManageApiKey || canManageEndpoint);
     deleteApiButton.setEnabled(canManageApiKey || canManageEndpoint);
@@ -718,6 +721,16 @@ public class ByokPreferencePage extends PreferencePage implements IWorkbenchPref
         openAddOllamaUrlDialog();
         return;
       }
+      if (ByokModelProvider.isOpenAiCompatible(providerName)) {
+        String baseUrl = byProviderUrls.get(providerName);
+        if (baseUrl == null) {
+          // Without stored models the URL is unknown: ask for the endpoint first, then for the model.
+          openOpenAiCompatibleDialog(true);
+        } else {
+          openAddOpenAiCompatibleModelDialog(baseUrl, CompletableFuture.completedFuture(null));
+        }
+        return;
+      }
       boolean hasApiKey = byProviderApiKeys.containsKey(providerName);
       if (!hasApiKey && ByokModelProvider.requiresApiKey(providerName)) {
         AddApiKeyDialog apiKeyDialog = new AddApiKeyDialog(getShell(), providerName, apiKey -> {
@@ -842,6 +855,10 @@ public class ByokPreferencePage extends PreferencePage implements IWorkbenchPref
       openAddOllamaUrlDialog();
       return;
     }
+    if (ByokModelProvider.isOpenAiCompatible(providerName)) {
+      openOpenAiCompatibleDialog(false);
+      return;
+    }
     String apiKey = byProviderApiKeys.get(providerName);
     if (!ByokModelProvider.isAzure(providerName)) {
       final String finalProviderName = providerName;
@@ -875,6 +892,14 @@ public class ByokPreferencePage extends PreferencePage implements IWorkbenchPref
       if (showDeleteEndpointConfirmationDialog(providerName)) {
         executeAsyncProviderOperation(finalProviderName, byokService.deleteOllamaConfig(),
             "Failed to delete Ollama endpoint");
+      }
+      return;
+    }
+
+    if (ByokModelProvider.isOpenAiCompatible(providerName)) {
+      if (showDeleteEndpointConfirmationDialog(providerName)) {
+        executeAsyncProviderOperation(finalProviderName, byokService.deleteOpenAiCompatibleConfig(),
+            "Failed to delete OpenAI-compatible endpoint");
       }
       return;
     }
@@ -917,10 +942,64 @@ public class ByokPreferencePage extends PreferencePage implements IWorkbenchPref
     dialog.open();
   }
 
+  /**
+   * Opens the endpoint dialog.
+   *
+   * @param thenAddModel whether to ask for a model to add once the endpoint is entered
+   */
+  private void openOpenAiCompatibleDialog(boolean thenAddModel) {
+    String providerName = ByokModelProvider.OPENAI_COMPATIBLE.getDisplayName();
+    String apiKey = byProviderApiKeys.get(providerName);
+    if (ByokService.NO_API_KEY.equals(apiKey)) {
+      apiKey = null;
+    }
+    AtomicReference<String> savedUrl = new AtomicReference<>();
+    AtomicReference<CompletableFuture<Void>> configured = new AtomicReference<>();
+    new AddOpenAiCompatibleEndpointDialog(getShell(), byProviderUrls.get(providerName), apiKey, (baseUrl, key) -> {
+      if (byokService != null) {
+        CompletableFuture<Void> operation = byokService.configureOpenAiCompatible(baseUrl, key);
+        savedUrl.set(baseUrl);
+        configured.set(operation);
+        // When a model is added next, failed discovery is expected and must not interrupt with an error.
+        executeAsyncProviderOperation(providerName, thenAddModel ? operation.exceptionally(ex -> {
+          CopilotCore.LOGGER.error("Failed to discover OpenAI-compatible models", ex);
+          return null;
+        }) : operation, "Failed to configure OpenAI-compatible endpoint");
+      }
+    }).open();
+    if (thenAddModel && savedUrl.get() != null) {
+      openAddOpenAiCompatibleModelDialog(savedUrl.get(), configured.get());
+    }
+  }
+
+  /**
+   * Asks for a model served at the given URL and saves it once the endpoint configuration has completed, whether or
+   * not its models could be discovered.
+   */
+  private void openAddOpenAiCompatibleModelDialog(String baseUrl, CompletableFuture<Void> configured) {
+    String providerName = ByokModelProvider.OPENAI_COMPATIBLE.getDisplayName();
+    new AddByokModelDialog(getShell(), providerName, model -> {
+      if (model != null && byokService != null) {
+        model.setDeploymentUrl(baseUrl);
+        configured.handle((unused, error) -> null).thenCompose(unused -> byokService.saveModel(model))
+            .whenComplete((result, throwable) -> {
+              if (throwable != null) {
+                CopilotCore.LOGGER.error("Failed to add model: ", throwable);
+                handleError("Failed to add model: " + throwable.getMessage());
+              }
+            });
+      }
+    }).open();
+  }
+
+  private static boolean usesProviderUrl(String providerName) {
+    return ByokModelProvider.isOllama(providerName) || ByokModelProvider.isOpenAiCompatible(providerName);
+  }
+
   private void onProviderExpanded(String providerName) {
     // If provider is first expanded, need to fetch models for this provider from remote site
     if (!remotelyLoadedProviders.contains(providerName)) {
-      boolean canFetch = ByokModelProvider.isOllama(providerName) ? byProviderUrls.containsKey(providerName)
+      boolean canFetch = usesProviderUrl(providerName) ? byProviderUrls.containsKey(providerName)
           : byProviderApiKeys.containsKey(providerName);
       if (!canFetch) {
         return;
