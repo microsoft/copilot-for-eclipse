@@ -204,13 +204,21 @@ public class InvokeToolConfirmationDialog extends Composite {
     registerControlForFontUpdates(samplingPromptText);
   }
 
+  /** Joins every text block so the user reviews the complete textual prompt; non-text blocks are skipped. */
   private String extractSamplingPrompt(Object content) {
     if (content instanceof Map<?, ?> contentMap) {
       Object text = contentMap.get("text");
       return text instanceof String ? (String) text : null;
     }
-    if (content instanceof List<?> contentList && !contentList.isEmpty()) {
-      return extractSamplingPrompt(contentList.get(0));
+    if (content instanceof List<?> contentList) {
+      List<String> texts = new ArrayList<>();
+      for (Object block : contentList) {
+        String text = extractSamplingPrompt(block);
+        if (StringUtils.isNotBlank(text)) {
+          texts.add(text);
+        }
+      }
+      return texts.isEmpty() ? null : String.join("\n\n", texts);
     }
     return content instanceof String ? (String) content : null;
   }
@@ -357,6 +365,11 @@ public class InvokeToolConfirmationDialog extends Composite {
     samplingPromptText.setVisible(show);
     requestLayout();
     getParent().requestLayout();
+    // ChatContentViewer positions turns manually and caches their heights, so it must be refreshed explicitly.
+    ChatContentViewer viewer = SwtUtils.findParentOfType(getParent(), ChatContentViewer.class);
+    if (viewer != null) {
+      SwtUtils.invokeOnDisplayThreadAsync(viewer::refreshLayoutFull, viewer);
+    }
   }
 
   // --------------- helpers ---------------

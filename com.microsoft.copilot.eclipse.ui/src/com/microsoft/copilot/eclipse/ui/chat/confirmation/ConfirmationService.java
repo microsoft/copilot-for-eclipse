@@ -4,6 +4,7 @@
 package com.microsoft.copilot.eclipse.ui.chat.confirmation;
 
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 
 import org.eclipse.jface.preference.IPreferenceStore;
@@ -146,12 +147,17 @@ public class ConfirmationService {
   }
 
   /**
-   * Reads the persisted MCP sampling approval preferences for a server.
+   * Reads the persisted MCP sampling approval preferences for a server. Persisted approvals are ignored while
+   * auto-approval is disabled by token or organization policy, matching {@link #evaluate}.
    *
    * @param serverName the MCP server name
    * @return the sampling config for the server
    */
   public McpSamplingConfig getMcpSamplingConfig(String serverName) {
+    FeatureFlags flags = CopilotCore.getPlugin().getFeatureFlags();
+    if (flags != null && !flags.isAutoApprovalEnabled()) {
+      return new McpSamplingConfig(false, false, List.of());
+    }
     return mcpConfirmationHandler.getMcpSamplingConfig(serverName);
   }
 

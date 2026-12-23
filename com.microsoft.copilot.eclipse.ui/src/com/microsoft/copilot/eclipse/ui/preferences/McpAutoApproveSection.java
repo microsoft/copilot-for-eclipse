@@ -15,7 +15,9 @@ import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import org.apache.commons.lang3.StringUtils;
 import org.eclipse.jface.preference.IPreferenceStore;
+import org.eclipse.jface.viewers.ArrayContentProvider;
 import org.eclipse.jface.viewers.CheckStateChangedEvent;
+import org.eclipse.jface.viewers.CheckboxTableViewer;
 import org.eclipse.jface.viewers.CheckboxTreeViewer;
 import org.eclipse.jface.viewers.ICheckStateListener;
 import org.eclipse.jface.viewers.ITreeContentProvider;
@@ -41,11 +43,14 @@ import com.microsoft.copilot.eclipse.ui.utils.SwtUtils;
 public class McpAutoApproveSection extends Composite {
 
   private static final int TREE_HEIGHT_HINT = 200;
+  private static final int SAMPLING_LIST_HEIGHT_HINT = 80;
   private static final Type STRING_LIST_TYPE =
       new TypeToken<List<String>>() {}.getType();
 
   private Button trustAnnotationsCheckbox;
   private CheckboxTreeViewer treeViewer;
+  private CheckboxTableViewer samplingViewer;
+  private final List<String> samplingServers = new ArrayList<>();
   private Group group;
 
   private List<McpServerToolsCollection> serverCollections =
@@ -100,6 +105,26 @@ public class McpAutoApproveSection extends Composite {
     treeViewer.setLabelProvider(new McpTreeLabelProvider());
     treeViewer.addCheckStateListener(new McpCheckStateListener());
     treeViewer.setInput(serverCollections);
+
+    createSamplingApprovalList();
+  }
+
+  private void createSamplingApprovalList() {
+    Label samplingLabel = new Label(group, SWT.NONE);
+    samplingLabel.setText(Messages.preferences_page_mcp_auto_approve_sampling_label);
+    samplingLabel.setLayoutData(new GridData(SWT.FILL, SWT.TOP, true, false));
+
+    samplingViewer = CheckboxTableViewer.newCheckList(group, SWT.BORDER | SWT.FULL_SELECTION | SWT.V_SCROLL);
+    GridData samplingData = new GridData(SWT.FILL, SWT.FILL, true, false);
+    samplingData.heightHint = SAMPLING_LIST_HEIGHT_HINT;
+    samplingViewer.getTable().setLayoutData(samplingData);
+    SwtUtils.forwardVerticalMouseWheelToParentScrollerAtBoundary(samplingViewer.getTable());
+    samplingViewer.setContentProvider(ArrayContentProvider.getInstance());
+    samplingViewer.setLabelProvider(new LabelProvider());
+    samplingViewer.setInput(samplingServers);
+
+    new WrappableNoteLabel(group, Messages.preferences_page_note_prefix + " ",
+        Messages.preferences_page_mcp_auto_approve_sampling_note);
   }
 
   /** Loads MCP auto-approve settings from the preference store. */
@@ -123,6 +148,11 @@ public class McpAutoApproveSection extends Composite {
     }
 
     refreshTreeCheckState();
+
+    samplingServers.clear();
+    samplingServers.addAll(loadJsonList(store, Constants.AUTO_APPROVE_MCP_SAMPLING_SERVERS));
+    samplingViewer.setInput(samplingServers);
+    samplingViewer.setAllChecked(true);
   }
 
   /** Saves MCP auto-approve settings to the preference store. */
@@ -134,6 +164,13 @@ public class McpAutoApproveSection extends Composite {
         new Gson().toJson(new ArrayList<>(checkedServers)));
     store.setValue(Constants.AUTO_APPROVE_MCP_TOOLS,
         new Gson().toJson(new ArrayList<>(checkedTools)));
+
+    // Unchecked entries are revoked; the table only ever contains previously approved servers.
+    List<String> retainedSamplingServers = new ArrayList<>();
+    for (Object checked : samplingViewer.getCheckedElements()) {
+      retainedSamplingServers.add((String) checked);
+    }
+    store.setValue(Constants.AUTO_APPROVE_MCP_SAMPLING_SERVERS, new Gson().toJson(retainedSamplingServers));
   }
 
   /**
