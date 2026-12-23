@@ -202,6 +202,8 @@ public class Messages extends NLS {
   public static String preferences_page_mcp_auto_approve_trust_annotations;
   public static String preferences_page_mcp_auto_approve_trust_annotations_note;
   public static String preferences_page_mcp_auto_approve_server_tools_label;
+  public static String preferences_page_mcp_auto_approve_sampling_label;
+  public static String preferences_page_mcp_auto_approve_sampling_note;
 
   // Global Auto-Approve
   public static String preferences_page_global_auto_approve_title;

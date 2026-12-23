@@ -4,6 +4,7 @@
 package com.microsoft.copilot.eclipse.ui.chat.confirmation;
 
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 
 import org.eclipse.jface.preference.IPreferenceStore;
@@ -15,6 +16,7 @@ import com.microsoft.copilot.eclipse.core.chat.ConfirmationAction;
 import com.microsoft.copilot.eclipse.core.chat.ConfirmationActionScope;
 import com.microsoft.copilot.eclipse.core.chat.ConfirmationResult;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.InvokeClientToolConfirmationParams;
+import com.microsoft.copilot.eclipse.core.lsp.protocol.McpSamplingConfig;
 
 /**
  * Central entry point for auto-approve evaluation. Classifies each tool confirmation request
@@ -64,6 +66,7 @@ public class ConfirmationService {
   private final ConfirmationHandler fallbackHandler =
       new FallbackConfirmationHandler();
   private final IPreferenceStore preferenceStore;
+  private final McpConfirmationHandler mcpConfirmationHandler;
 
   /**
    * Creates a new ConfirmationService.
@@ -82,8 +85,8 @@ public class ConfirmationService {
     handlers.put(ToolCategory.FILE_READ, fileHandler);
     handlers.put(ToolCategory.FILE_WRITE, fileHandler);
     handlers.put(ToolCategory.FILE_OPERATION, fileHandler);
-    handlers.put(ToolCategory.MCP_TOOL,
-        new McpConfirmationHandler(preferenceStore));
+    this.mcpConfirmationHandler = new McpConfirmationHandler(preferenceStore);
+    handlers.put(ToolCategory.MCP_TOOL, mcpConfirmationHandler);
   }
 
   /**
@@ -141,6 +144,21 @@ public class ConfirmationService {
     for (ConfirmationHandler handler : handlers.values()) {
       handler.clearSession(conversationId);
     }
+  }
+
+  /**
+   * Reads the persisted MCP sampling approval preferences for a server. Persisted approvals are ignored while
+   * auto-approval is disabled by token or organization policy, matching {@link #evaluate}.
+   *
+   * @param serverName the MCP server name
+   * @return the sampling config for the server
+   */
+  public McpSamplingConfig getMcpSamplingConfig(String serverName) {
+    FeatureFlags flags = CopilotCore.getPlugin().getFeatureFlags();
+    if (flags != null && !flags.isAutoApprovalEnabled()) {
+      return new McpSamplingConfig(false, false, List.of());
+    }
+    return mcpConfirmationHandler.getMcpSamplingConfig(serverName);
   }
 
   ToolCategory classify(InvokeClientToolConfirmationParams params) {
