@@ -5,6 +5,58 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+### Changed
+- Made the terminal integration a regular plug-in. It requires the mandatory Eclipse terminal bundles (`org.eclipse.terminal`),
+  which are included in the Eclipse SDK and all Eclipse IDE distributions (EPP packages). Other installations can add
+  them from the [Eclipse 2025-12 update site](https://download.eclipse.org/releases/2025-12/). The "Terminal Support
+  Unavailable" dialog was removed. [PR#471](https://github.com/microsoft/copilot-for-eclipse/pull/471),
+  contributed by [@travkin79](https://github.com/travkin79)
+
+### Removed
+- Removed TM Terminal support (`com.microsoft.copilot.eclipse.ui.terminal.tm`).
+  [PR#471](https://github.com/microsoft/copilot-for-eclipse/pull/471), contributed by [@travkin79](https://github.com/travkin79)
+
+## 0.22.2
+### Changed
+- Update the bundled Copilot Language Server from 1.574.1 to 1.580.5. [PR#552](https://github.com/microsoft/copilot-for-eclipse/pull/552)
+
+## 0.22.1
+### Added
+- Support the organization-managed Copilot Access plan and quota presentation. [PR#531](https://github.com/microsoft/copilot-for-eclipse/pull/531)
+
+### Fixed
+- Replace expired Copilot settings, billing, and documentation links. [PR#533](https://github.com/microsoft/copilot-for-eclipse/pull/533)
+
+## 0.22.0
+### Added
+- Announce upcoming Eclipse 2025-12 (4.38)+ and Java 21+ runtime requirements for 0.23.0, with a startup reminder on affected environments. [PR#482](https://github.com/microsoft/copilot-for-eclipse/pull/482)
+- Support selecting context window size in the model picker. [#314](https://github.com/microsoft/copilot-for-eclipse/issues/314)
+- Add Copilot Java quick assist for problem markers. [#70](https://github.com/microsoft/copilot-for-eclipse/issues/70), contributed by [@lytreallynb](https://github.com/lytreallynb)
+
+### Fixed
+- Rendering of the What's New page is broken on WebKit. [#406](https://github.com/microsoft/copilot-for-eclipse/issues/406), contributed by [@iloveeclipse](https://github.com/iloveeclipse)
+- Copilot Free users receive "No model configuration found" when selecting the Auto model. [#443](https://github.com/microsoft/copilot-for-eclipse/issues/443)
+- Clarify the confirmation warning message when changing an API key. [#460](https://github.com/microsoft/copilot-for-eclipse/issues/460)
+- Unregister Next Edit Suggestion RenderManager listeners on editor disposal. [PR#487](https://github.com/microsoft/copilot-for-eclipse/pull/487), contributed by [@vogella](https://github.com/vogella)
+- Prevent ConcurrentModificationException when notifying Next Edit Suggestion listeners. [PR#490](https://github.com/microsoft/copilot-for-eclipse/pull/490), contributed by [@vogella](https://github.com/vogella)
+- Destroy the helper process in NodeJsManager.executeCommand. [PR#497](https://github.com/microsoft/copilot-for-eclipse/pull/497), contributed by [@vogella](https://github.com/vogella)
+- Prevent ConcurrentModificationException in JobsView.expandAllProjects during refresh. [PR#496](https://github.com/microsoft/copilot-for-eclipse/pull/496), contributed by [@vogella](https://github.com/vogella)
+- Skip persisted user turns without messages during conversation restoration. [#420](https://github.com/microsoft/copilot-for-eclipse/issues/420), contributed by [@mikemikimike](https://github.com/mikemikimike)
+- Normalize GitHub Enterprise authentication endpoints to HTTPS. [#480](https://github.com/microsoft/copilot-for-eclipse/issues/480)
+- Fix workspace folder URI resolution for SCM-backed projects. [PR#448](https://github.com/microsoft/copilot-for-eclipse/pull/448), contributed by [@HHartvig](https://github.com/HHartvig)
+- Fix NPE and lost chat requests while models are not loaded yet. [PR#503](https://github.com/microsoft/copilot-for-eclipse/pull/503), contributed by [@travkin79](https://github.com/travkin79)
+- Announce only the workspace root as workspace folder to the Copilot language server. [PR#504](https://github.com/microsoft/copilot-for-eclipse/pull/504), contributed by [@travkin79](https://github.com/travkin79)
+
+### Engineering
+- Remove unused GitHub panic error reporter. [PR#400](https://github.com/microsoft/copilot-for-eclipse/pull/400)
+- Pin GitHub Actions to full-length commit SHAs. [PR#426](https://github.com/microsoft/copilot-for-eclipse/pull/426), contributed by [@danfiedler-msft](https://github.com/danfiedler-msft)
+- Remove dead code in core and ui.chat. [PR#475](https://github.com/microsoft/copilot-for-eclipse/pull/475), contributed by [@vogella](https://github.com/vogella)
+- Remove unused ToolConfigurationContextMenuHandler. [PR#478](https://github.com/microsoft/copilot-for-eclipse/pull/478), contributed by [@vogella](https://github.com/vogella)
+- Remove unused CopilotUsageBar. [PR#479](https://github.com/microsoft/copilot-for-eclipse/pull/479), contributed by [@vogella](https://github.com/vogella)
+- Mark internal UI packages as x-friends of the test bundle. [PR#484](https://github.com/microsoft/copilot-for-eclipse/pull/484), contributed by [@vogella](https://github.com/vogella)
+- Remove unused accessors from ChatView and TopBanner. [PR#483](https://github.com/microsoft/copilot-for-eclipse/pull/483), contributed by [@vogella](https://github.com/vogella)
+
 ## 0.21.0
 ### Added
 - Support Ollama as a custom (BYOK) model provider. [#93](https://github.com/microsoft/copilot-for-eclipse/issues/93)

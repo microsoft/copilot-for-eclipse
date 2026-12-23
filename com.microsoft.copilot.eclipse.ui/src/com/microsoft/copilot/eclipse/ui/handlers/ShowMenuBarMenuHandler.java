@@ -172,9 +172,10 @@ public class ShowMenuBarMenuHandler extends CompoundContributionItem implements 
     CopilotPlan plan = quotaStatus.copilotPlan();
     Quota premiumQuota = quotaStatus.premiumInteractions();
     boolean isOrgUnlimited = MenuUtils.isOrgUnlimited(quotaStatus);
-    boolean hasNonOrgPremiumQuota = MenuUtils.hasNonOrgPremiumQuota(quotaStatus);
+    boolean hasPremiumQuotaRow = MenuUtils.hasPremiumQuotaRow(quotaStatus);
+    final boolean showOverageRow = MenuUtils.shouldShowOverageRow(quotaStatus);
     // For non-free plans with a Monthly limit row, the usage icon belongs on that row instead of the header.
-    ImageDescriptor headerIcon = hasNonOrgPremiumQuota ? blankIcon : usageIcon;
+    ImageDescriptor headerIcon = hasPremiumQuotaRow ? blankIcon : usageIcon;
 
     Map<String, String> parameters = Map.of(UiConstants.OPEN_URL_PARAMETER_NAME, UiConstants.MANAGE_COPILOT_URL);
     items.add(createCommandItem(UiConstants.OPEN_URL_COMMAND_ID, Messages.menu_quota_copilotUsage, parameters,
@@ -193,7 +194,7 @@ public class ShowMenuBarMenuHandler extends CompoundContributionItem implements 
             calculator.getChatText(), blankIcon);
         items.add(this.chatUsageItem);
       } else if (isOrgUnlimited) {
-        // Business / Enterprise with unlimited premium interactions: show informational message
+        // Organization plan with unlimited premium interactions: show informational message
         items.add(createCommandItem("com.microsoft.copilot.eclipse.commands.disabledDoNothing",
             Messages.menu_quota_unlimitedOrgMessage, null));
       } else if (premiumQuota != null) {
@@ -215,7 +216,7 @@ public class ShowMenuBarMenuHandler extends CompoundContributionItem implements 
 
     // "Additional usage enabled" / "Additional usage not enabled" status row, shown for paid
     // users with a bounded premium-interactions quota
-    if (hasNonOrgPremiumQuota) {
+    if (hasPremiumQuotaRow) {
       items.add(createCommandItem("com.microsoft.copilot.eclipse.commands.disabledDoNothing",
           MenuUtils.getAdditionalUsageRowLabel(premiumQuota),
           MenuUtils.getAdditionalUsageRowTooltip(quotaStatus), null));
@@ -224,18 +225,17 @@ public class ShowMenuBarMenuHandler extends CompoundContributionItem implements 
     // Upsell actions based on the user's plan
     ImageDescriptor upgradeIcon = CopilotImages.getImageDescriptor(CopilotImages.IMG_QUOTA_UPGRADE);
 
-    // For non-free users (excluding org-unlimited business/enterprise):
-    // show "Enable Additional Usage" or "Increase Budget" depending on overage state.
-    // The overage row uses the same predicate as the Monthly limit row.
-    if (hasNonOrgPremiumQuota) {
+    // Individual plans can enable additional usage or increase their budget. Organization plans
+    // display the current state above but direct users to their administrator instead of showing an action.
+    if (showOverageRow) {
       items.add(createCommandItem(UiConstants.OPEN_URL_COMMAND_ID, MenuUtils.getOverageRowLabel(premiumQuota),
-          Map.of(UiConstants.OPEN_URL_PARAMETER_NAME, UiConstants.MANAGE_COPILOT_OVERAGE_URL), upgradeIcon));
+          Map.of(UiConstants.OPEN_URL_PARAMETER_NAME, MenuUtils.getOverageRowUrl(premiumQuota)), upgradeIcon));
     }
 
     // For free / individual / individual_pro users, show an Upgrade Plan row. When the overage row is
     // already showing the upgrade icon directly above, this row uses the blank icon to avoid duplication.
     if (MenuUtils.shouldShowUpgradePlanRow(plan, quotaStatus.canUpgradePlan())) {
-      ImageDescriptor upgradePlanIcon = hasNonOrgPremiumQuota ? blankIcon : upgradeIcon;
+      ImageDescriptor upgradePlanIcon = showOverageRow ? blankIcon : upgradeIcon;
       items.add(createCommandItem("com.microsoft.copilot.eclipse.commands.upgradeCopilotPlan",
           Messages.menu_quota_upgradePlan, upgradePlanIcon));
     }
@@ -323,7 +323,7 @@ public class ShowMenuBarMenuHandler extends CompoundContributionItem implements 
     if (plan == CopilotPlan.free) {
       items.add(createCommandItem("com.microsoft.copilot.eclipse.commands.upgradeCopilotPlan",
           Messages.menu_quota_updateCopilotToPro, Messages.menu_quota_updateCopilotToProPlus, upgradeIcon));
-    } else if (plan != CopilotPlan.business && plan != CopilotPlan.enterprise) {
+    } else if (!MenuUtils.isOrgPlan(plan)) {
       items.add(createCommandItem(UiConstants.OPEN_URL_COMMAND_ID, Messages.menu_quota_managePaidPremiumRequests,
           Map.of(UiConstants.OPEN_URL_PARAMETER_NAME, UiConstants.MANAGE_COPILOT_OVERAGE_URL), upgradeIcon));
     }

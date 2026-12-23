@@ -2,31 +2,31 @@ Manifest-Version: 1.0
 Bundle-ManifestVersion: 2
 Bundle-Name: com.microsoft.copilot.eclipse.ui
 Bundle-SymbolicName: com.microsoft.copilot.eclipse.ui;singleton:=true
-Bundle-Version: 0.21.0.qualifier
+Bundle-Version: 0.22.2.qualifier
 Bundle-Vendor: GitHub Copilot
 Bundle-Localization: plugin
-Export-Package: com.microsoft.copilot.eclipse.ui,
- com.microsoft.copilot.eclipse.ui.chat,
+Export-Package: com.microsoft.copilot.eclipse.ui;x-friends:="com.microsoft.copilot.eclipse.ui.test",
+ com.microsoft.copilot.eclipse.ui.chat;x-friends:="com.microsoft.copilot.eclipse.ui.test",
  com.microsoft.copilot.eclipse.ui.chat.confirmation;x-friends:="com.microsoft.copilot.eclipse.ui.test",
- com.microsoft.copilot.eclipse.ui.chat.services,
- com.microsoft.copilot.eclipse.ui.chat.tools,
- com.microsoft.copilot.eclipse.ui.completion,
- com.microsoft.copilot.eclipse.ui.completion.codemining,
- com.microsoft.copilot.eclipse.ui.dialogs,
- com.microsoft.copilot.eclipse.ui.handlers,
- com.microsoft.copilot.eclipse.ui.i18n,
- com.microsoft.copilot.eclipse.ui.preferences,
- com.microsoft.copilot.eclipse.ui.testers,
- com.microsoft.copilot.eclipse.ui.utils,
+ com.microsoft.copilot.eclipse.ui.chat.services;x-friends:="com.microsoft.copilot.eclipse.ui.test",
+ com.microsoft.copilot.eclipse.ui.chat.tools;x-friends:="com.microsoft.copilot.eclipse.ui.test",
+ com.microsoft.copilot.eclipse.ui.completion;x-friends:="com.microsoft.copilot.eclipse.ui.test",
+ com.microsoft.copilot.eclipse.ui.completion.codemining;x-friends:="com.microsoft.copilot.eclipse.ui.test",
+ com.microsoft.copilot.eclipse.ui.dialogs;x-friends:="com.microsoft.copilot.eclipse.ui.test",
+ com.microsoft.copilot.eclipse.ui.handlers;x-friends:="com.microsoft.copilot.eclipse.ui.test",
+ com.microsoft.copilot.eclipse.ui.i18n;x-friends:="com.microsoft.copilot.eclipse.ui.test",
+ com.microsoft.copilot.eclipse.ui.preferences;x-friends:="com.microsoft.copilot.eclipse.ui.test",
+ com.microsoft.copilot.eclipse.ui.testers;x-friends:="com.microsoft.copilot.eclipse.ui.test",
+ com.microsoft.copilot.eclipse.ui.utils;x-friends:="com.microsoft.copilot.eclipse.ui.test",
  com.microsoft.copilot.eclipse.ui.extensions,
  com.microsoft.copilot.eclipse.ui.nes;x-friends:="com.microsoft.copilot.eclipse.ui.test"
 Bundle-Activator: com.microsoft.copilot.eclipse.ui.CopilotUi
-Bundle-RequiredExecutionEnvironment: JavaSE-17
+Bundle-RequiredExecutionEnvironment: JavaSE-21
 Automatic-Module-Name: com.microsoft.copilot.eclipse.ui
 Bundle-ActivationPolicy: lazy
 Import-Package: org.osgi.framework;version="[1.10.0,2.0.0)"
-Require-Bundle: com.microsoft.copilot.eclipse.core;bundle-version="0.21.0",
- com.microsoft.copilot.eclipse.terminal.api;bundle-version="0.21.0",
+Require-Bundle: com.microsoft.copilot.eclipse.core;bundle-version="0.22.2",
+ com.microsoft.copilot.eclipse.terminal.api;bundle-version="0.22.2",
  org.eclipse.ui.ide;bundle-version="3.22.0",
  org.eclipse.ui.workbench.texteditor;bundle-version="3.17.200",
  org.eclipse.ui.editors;bundle-version="3.17.100",
