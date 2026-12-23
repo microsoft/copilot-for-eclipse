@@ -32,7 +32,7 @@ public class ChatEventsManager {
   /**
    * Provider of persisted MCP sampling approval preferences.
    */
-  private McpSamplingConfigProvider mcpSamplingConfigProvider;
+  private volatile McpSamplingConfigProvider mcpSamplingConfigProvider;
 
   /**
    * Creates a new chat progress provider.
@@ -137,9 +137,11 @@ public class ChatEventsManager {
    * @return the sampling config for the server
    */
   public McpSamplingConfig getMcpSamplingConfig(String serverName) {
-    if (this.mcpSamplingConfigProvider == null) {
+    // Read once: the provider can be unregistered concurrently from the UI thread.
+    McpSamplingConfigProvider provider = this.mcpSamplingConfigProvider;
+    if (provider == null) {
       return new McpSamplingConfig(false, false, List.of());
     }
-    return this.mcpSamplingConfigProvider.getMcpSamplingConfig(serverName);
+    return provider.getMcpSamplingConfig(serverName);
   }
 }
