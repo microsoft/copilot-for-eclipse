@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
@@ -42,6 +44,10 @@ public class ConversationPersistenceManager {
   private final Map<String, ConversationData> conversationCache;
   private final ReadWriteLock lock = new ReentrantReadWriteLock();
 
+  // Runs operations one at a time in the order they were submitted. The lock alone does not keep that order.
+  private final Executor executor = Executors.newSingleThreadExecutor(
+      Thread.ofPlatform().name("Copilot conversation persistence").daemon().factory());
+
   // Maximum number of conversations to keep persisted
   private static final int MAX_PERSISTED_CONVERSATIONS = 256;
 
@@ -70,7 +76,7 @@ public class ConversationPersistenceManager {
       } finally {
         lock.readLock().unlock();
       }
-    });
+    }, executor);
   }
 
   /**
@@ -139,7 +145,7 @@ public class ConversationPersistenceManager {
       } finally {
         lock.writeLock().unlock();
       }
-    });
+    }, executor);
   }
 
   /**
@@ -202,7 +208,7 @@ public class ConversationPersistenceManager {
       } finally {
         lock.writeLock().unlock();
       }
-    });
+    }, executor);
   }
 
   /**
@@ -225,7 +231,7 @@ public class ConversationPersistenceManager {
       } finally {
         lock.writeLock().unlock();
       }
-    });
+    }, executor);
   }
 
   /**
@@ -250,7 +256,7 @@ public class ConversationPersistenceManager {
       } finally {
         lock.writeLock().unlock();
       }
-    });
+    }, executor);
   }
 
   /**
@@ -269,7 +275,7 @@ public class ConversationPersistenceManager {
       } finally {
         lock.writeLock().unlock();
       }
-    });
+    }, executor);
   }
 
   /**
@@ -283,28 +289,20 @@ public class ConversationPersistenceManager {
       return CompletableFuture.completedFuture(null);
     }
 
-    ConversationData conversationData;
-    lock.writeLock().lock();
-    try {
-      conversationData = conversationCache.get(conversationId);
-      if (conversationData == null) {
-        return CompletableFuture.completedFuture(null);
-      }
-      markRunningToolCallsCancelled(conversationData);
-    } finally {
-      lock.writeLock().unlock();
-    }
-
     return CompletableFuture.runAsync(() -> {
       lock.writeLock().lock();
       try {
-        persistAndCacheConversation(conversationData);
+        ConversationData conversationData = conversationCache.get(conversationId);
+        if (conversationData != null) {
+          markRunningToolCallsCancelled(conversationData);
+          persistAndCacheConversation(conversationData);
+        }
       } catch (IOException e) {
         CopilotCore.LOGGER.error("Failed to persist cancelled tool calls for conversation: " + conversationId, e);
       } finally {
         lock.writeLock().unlock();
       }
-    });
+    }, executor);
   }
 
   /**
@@ -322,7 +320,7 @@ public class ConversationPersistenceManager {
       } finally {
         lock.writeLock().unlock();
       }
-    });
+    }, executor);
   }
 
   /**
@@ -376,7 +374,7 @@ public class ConversationPersistenceManager {
       } finally {
         lock.writeLock().unlock();
       }
-    });
+    }, executor);
   }
 
   /**
@@ -400,7 +398,7 @@ public class ConversationPersistenceManager {
       } finally {
         lock.writeLock().unlock();
       }
-    });
+    }, executor);
   }
 
   private ThinkingBlockData findThinkingBlock(String conversationId, String turnId, String thinkingBlockId) {
@@ -573,7 +571,7 @@ public class ConversationPersistenceManager {
       } finally {
         lock.writeLock().unlock();
       }
-    });
+    }, executor);
   }
 
   /**
@@ -596,7 +594,7 @@ public class ConversationPersistenceManager {
       } finally {
         lock.writeLock().unlock();
       }
-    });
+    }, executor);
   }
 
   /**
@@ -619,7 +617,7 @@ public class ConversationPersistenceManager {
       } finally {
         lock.writeLock().unlock();
       }
-    });
+    }, executor);
   }
 
   /**
@@ -655,7 +653,7 @@ public class ConversationPersistenceManager {
       } finally {
         lock.writeLock().unlock();
       }
-    });
+    }, executor);
   }
 
   /**
@@ -690,7 +688,7 @@ public class ConversationPersistenceManager {
       } finally {
         lock.writeLock().unlock();
       }
-    });
+    }, executor);
   }
 
   /**
@@ -735,7 +733,7 @@ public class ConversationPersistenceManager {
       } finally {
         lock.writeLock().unlock();
       }
-    });
+    }, executor);
   }
 
   /**
@@ -745,7 +743,7 @@ public class ConversationPersistenceManager {
    * @param conversationId the conversation ID
    * @param subagentTurnId the subagent's turn ID
    * @param toolCallId the run_subagent tool call ID from the parent turn
-   * @return a future that completes when the tool call ID has been set
+   * @return a future that completes when the tool call ID has been saved
    */
   public CompletableFuture<Void> setSubagentToolCallId(String conversationId, String subagentTurnId,
       String toolCallId) {
@@ -762,12 +760,13 @@ public class ConversationPersistenceManager {
         CopilotTurnData turnData = findTurn(conversation, subagentTurnId, CopilotTurnData.class);
         if (turnData != null && turnData.getSubagentToolCallId() == null) {
           turnData.setSubagentToolCallId(toolCallId);
+          persistAndCacheConversation(conversation);
         }
       } catch (IOException e) {
         CopilotCore.LOGGER.error("Failed to set subagent tool call ID: " + conversationId, e);
       } finally {
         lock.writeLock().unlock();
       }
-    });
+    }, executor);
   }
 }
