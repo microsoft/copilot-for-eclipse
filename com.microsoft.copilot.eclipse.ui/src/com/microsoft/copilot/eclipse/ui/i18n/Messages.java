@@ -48,6 +48,7 @@ public final class Messages extends NLS {
   public static String menu_quota_plan_individualMax;
   public static String menu_quota_plan_business;
   public static String menu_quota_plan_enterprise;
+  public static String menu_quota_plan_access;
   // TODO: Remove these legacy keys after TBB is officially released.
   // Legacy quota keys retained for installations where token-based billing is not yet enabled by the
   // language server. When tokenBasedBillingEnabled is false on the CheckQuotaResult the menu

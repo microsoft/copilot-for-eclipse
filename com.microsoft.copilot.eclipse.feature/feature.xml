@@ -2,7 +2,7 @@
 <feature
       id="com.microsoft.copilot.eclipse.feature"
       label="GitHub Copilot"
-      version="0.22.0.qualifier"
+      version="0.22.2.qualifier"
       provider-name="GitHub Copilot"
       plugin="com.microsoft.copilot.eclipse.branding">
 
@@ -55,6 +55,10 @@ For the purpose of improving GitHub Copilot, Microsoft and GitHub may share with
    <plugin
          id="com.microsoft.copilot.eclipse.terminal.api"
          version="0.0.0"/> 
+
+   <plugin
+         id="com.microsoft.copilot.eclipse.ui.terminal"
+         version="0.0.0"/>
 
    <plugin id="com.microsoft.copilot.eclipse.core.agent.linux.x64"
            version="0.0.0"
