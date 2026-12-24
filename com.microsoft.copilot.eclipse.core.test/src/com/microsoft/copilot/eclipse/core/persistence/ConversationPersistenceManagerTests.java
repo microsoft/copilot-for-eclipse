@@ -11,6 +11,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -21,7 +23,15 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReadWriteLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Supplier;
 
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IResource;
@@ -37,6 +47,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import com.microsoft.copilot.eclipse.core.AuthStatusManager;
 import com.microsoft.copilot.eclipse.core.logger.CopilotForEclipseLogger;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.AgentRound;
+import com.microsoft.copilot.eclipse.core.lsp.protocol.AgentToolCall;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.ChatProgressValue;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.ChatStepStatus;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.CopilotModel;
@@ -314,6 +325,50 @@ class ConversationPersistenceManagerTests {
   }
 
   @Test
+  void testPersistConversationProgress_firstChunkStalled_savesReplyInSubmissionOrder() throws Exception {
+    ConversationPersistenceManager manager = createManagerWithRealDataFactory();
+    String conversationId = "00000000-0000-0000-0000-000000000000";
+    String turnId = "00000000-0000-0000-0000-000000000003";
+    when(mockPersistenceService.loadConversationFromPersistedJsonFile(conversationId))
+        .thenReturn(createTestConversationData(conversationId));
+    AtomicReference<String> savedReply = new AtomicReference<>();
+    doAnswer(invocation -> {
+      ConversationData saved = invocation.getArgument(0);
+      savedReply.set(((CopilotTurnData) saved.getTurns().getLast()).getReply().getText());
+      return null;
+    }).when(mockPersistenceService).saveConversation(any());
+
+    runWhileFirstWriteIsStalled(manager,
+        () -> manager.cacheConversationProgress(conversationId, createReplyProgressValue(turnId, "one "), null),
+        () -> {
+          manager.cacheConversationProgress(conversationId, createReplyProgressValue(turnId, "two "), null);
+          return manager.persistConversationProgress(conversationId, createReplyProgressValue(turnId, "three"), null);
+        }).get();
+
+    assertEquals("one two three", savedReply.get());
+  }
+
+  @Test
+  void testMarkRunningToolCallsCancelledAndPersist_toolCallStillQueued_isLoadedAsCancelled() throws Exception {
+    ConversationPersistenceManager manager = createManagerWithRealDataFactory();
+    String conversationId = "00000000-0000-0000-0000-000000000000";
+    String turnId = "00000000-0000-0000-0000-000000000002";
+    when(mockPersistenceService.loadConversationFromPersistedJsonFile(conversationId))
+        .thenReturn(createTestConversationData(conversationId));
+    manager.loadConversation(conversationId).get();
+    ChatProgressValue runningToolCall = createToolCallProgressValue(conversationId, turnId, ChatStepStatus.RUNNING);
+
+    List<String> loadedStatuses = runWhileFirstWriteIsStalled(manager,
+        () -> manager.cacheConversationProgress(conversationId, runningToolCall, null),
+        () -> {
+          manager.markRunningToolCallsCancelledAndPersist(conversationId);
+          return manager.loadConversation(conversationId).thenApply(this::getToolCallStatuses);
+        }).get();
+
+    assertEquals(List.of(ChatStepStatus.CANCELLED), loadedStatuses);
+  }
+
+  @Test
   void testMarkRunningToolCallsCancelledAndPersist_UpdatesOnlyRunningToolCalls() throws Exception {
     String conversationId = "00000000-0000-0000-0000-000000000000";
     ConversationData conversationData = createTestConversationData(conversationId);
@@ -475,6 +530,63 @@ class ConversationPersistenceManagerTests {
     setPrivateField(round, "reply", reply);
     setPrivateField(progress, "editAgentRounds", List.of(round));
     return progress;
+  }
+
+  private ChatProgressValue createReplyProgressValue(String turnId, String reply) {
+    ChatProgressValue progress = new ChatProgressValue();
+    progress.setTurnId(turnId);
+    progress.setReply(reply);
+    return progress;
+  }
+
+  private ChatProgressValue createToolCallProgressValue(String conversationId, String turnId, String status)
+      throws Exception {
+    AgentToolCall toolCall = new AgentToolCall();
+    setPrivateField(toolCall, "id", "tool-1");
+    setPrivateField(toolCall, "status", status);
+    ChatProgressValue progress = createAgentRoundProgressValue(conversationId, turnId, 1, "");
+    setPrivateField(progress.getAgentRounds().get(0), "toolCalls", List.of(toolCall));
+    return progress;
+  }
+
+  private List<String> getToolCallStatuses(ConversationData conversation) {
+    return conversation.getTurns().stream()
+        .filter(CopilotTurnData.class::isInstance)
+        .map(turn -> ((CopilotTurnData) turn).getReply().getEditAgentRounds())
+        .filter(Objects::nonNull)
+        .flatMap(List::stream)
+        .flatMap(round -> round.getToolCalls().stream())
+        .map(ToolCallData::getStatus)
+        .toList();
+  }
+
+  /**
+   * Holds the first write just before it takes the lock, giving later operations every chance to overtake it.
+   */
+  private <T> T runWhileFirstWriteIsStalled(ConversationPersistenceManager manager, Runnable firstWrite,
+      Supplier<T> laterOperations) throws Exception {
+    CountDownLatch firstWriteStalled = new CountDownLatch(1);
+    CountDownLatch resumeFirstWrite = new CountDownLatch(1);
+    ReadWriteLock realLock = new ReentrantReadWriteLock();
+    ReadWriteLock stallingLock = mock(ReadWriteLock.class);
+    lenient().when(stallingLock.readLock()).thenReturn(realLock.readLock());
+    when(stallingLock.writeLock()).thenAnswer(invocation -> {
+      firstWriteStalled.countDown();
+      resumeFirstWrite.await();
+      return realLock.writeLock();
+    }).thenAnswer(invocation -> realLock.writeLock());
+    setPrivateField(manager, "lock", stallingLock);
+
+    firstWrite.run();
+    try {
+      assertTrue(firstWriteStalled.await(10, TimeUnit.SECONDS));
+      T result = laterOperations.get();
+      // Operations that do not wait for their turn run on the common pool, so let them finish first.
+      ForkJoinPool.commonPool().awaitQuiescence(1, TimeUnit.SECONDS);
+      return result;
+    } finally {
+      resumeFirstWrite.countDown();
+    }
   }
 
   private void setPrivateField(Object target, String fieldName, Object value) throws Exception {
