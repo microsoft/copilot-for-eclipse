@@ -429,6 +429,28 @@ class ConversationPersistenceManagerTests {
     verify(mockDataFactory).updateReplyFromProgress(any(), eq(progress), isNull());
   }
 
+  @Test
+  void testSetSubagentToolCallId_afterFinalSave_isSaved() throws Exception {
+    ConversationPersistenceManager manager = createManagerWithRealDataFactory();
+    String conversationId = "00000000-0000-0000-0000-000000000000";
+    String turnId = "00000000-0000-0000-0000-000000000002";
+    String subagentTurnId = "00000000-0000-0000-0000-000000000003";
+    when(mockPersistenceService.loadConversationFromPersistedJsonFile(conversationId))
+        .thenReturn(createTestConversationData(conversationId));
+    AtomicReference<String> savedToolCallId = new AtomicReference<>();
+    doAnswer(invocation -> {
+      ConversationData saved = invocation.getArgument(0);
+      savedToolCallId.set(((CopilotTurnData) saved.getTurns().getLast()).getSubagentToolCallId());
+      return null;
+    }).when(mockPersistenceService).saveConversation(any());
+
+    manager.cacheConversationProgress(conversationId, createReplyProgressValue(subagentTurnId, "subagent"), null);
+    manager.persistConversationProgress(conversationId, createReplyProgressValue(turnId, "done"), null);
+    manager.setSubagentToolCallId(conversationId, subagentTurnId, "tool-1").get();
+
+    assertEquals("tool-1", savedToolCallId.get());
+  }
+
   // Helper methods to create test data
   private ConversationData createTestConversationData(String conversationId) {
     ConversationData data = new ConversationData();

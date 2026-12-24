@@ -743,7 +743,7 @@ public class ConversationPersistenceManager {
    * @param conversationId the conversation ID
    * @param subagentTurnId the subagent's turn ID
    * @param toolCallId the run_subagent tool call ID from the parent turn
-   * @return a future that completes when the tool call ID has been set
+   * @return a future that completes when the tool call ID has been saved
    */
   public CompletableFuture<Void> setSubagentToolCallId(String conversationId, String subagentTurnId,
       String toolCallId) {
@@ -760,6 +760,7 @@ public class ConversationPersistenceManager {
         CopilotTurnData turnData = findTurn(conversation, subagentTurnId, CopilotTurnData.class);
         if (turnData != null && turnData.getSubagentToolCallId() == null) {
           turnData.setSubagentToolCallId(toolCallId);
+          persistAndCacheConversation(conversation);
         }
       } catch (IOException e) {
         CopilotCore.LOGGER.error("Failed to set subagent tool call ID: " + conversationId, e);
