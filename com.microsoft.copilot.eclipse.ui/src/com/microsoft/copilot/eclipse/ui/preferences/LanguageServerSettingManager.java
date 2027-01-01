@@ -92,6 +92,8 @@ public class LanguageServerSettingManager implements IProxyChangeListener, IProp
         .setAgentMaxRequests(preferenceStore.getInt(Constants.AGENT_MAX_REQUESTS));
     getSettings().getGithubSettings().getCopilotSettings().getAgent()
         .setEnableSkills(PreferencesUtils.isSkillsEnabled());
+    getSettings().getGithubSettings().getCopilotSettings().getAgent()
+        .setAutoCompress(true);
 
     // Set transcript directory for CLS session persistence and restoration
     getSettings().getGithubSettings().getCopilotSettings().getAgent()
@@ -125,6 +127,8 @@ public class LanguageServerSettingManager implements IProxyChangeListener, IProp
         syncMcpRegistrationConfiguration();
       }
     });
+    eventBroker.subscribe(CopilotEventConstants.TOPIC_MCP_EXTENSION_POINT_REGISTRATION_COMPLETED,
+        event -> syncMcpRegistrationConfiguration((String) event.getProperty(IEventBroker.DATA)));
   }
 
   /**
@@ -133,7 +137,6 @@ public class LanguageServerSettingManager implements IProxyChangeListener, IProp
   @Override
   public void proxyInfoChanged(IProxyChangeEvent event) {
     updateProxySettings();
-    updateGithubPanicErrorReport();
     syncSingleConfiguration(new CopilotLanguageServerSettings(null, settings.getHttp(), null, null));
   }
 
@@ -152,7 +155,6 @@ public class LanguageServerSettingManager implements IProxyChangeListener, IProp
       case Constants.ENABLE_STRICT_SSL:
         settings.getHttp().setProxyStrictSsl(preferenceStore.getBoolean(Constants.ENABLE_STRICT_SSL));
         singleSetting = new CopilotLanguageServerSettings(null, settings.getHttp(), null, null);
-        updateGithubPanicErrorReport();
         break;
       case Constants.PROXY_KERBEROS_SP:
         settings.getHttp().setProxyKerberosServicePrincipal(preferenceStore.getString(Constants.PROXY_KERBEROS_SP));
@@ -162,7 +164,7 @@ public class LanguageServerSettingManager implements IProxyChangeListener, IProp
         settings.getGithubEnterprise().setUri(preferenceStore.getString(Constants.GITHUB_ENTERPRISE));
         singleSetting = new CopilotLanguageServerSettings(null, null, settings.getGithubEnterprise(), null);
         break;
-      case Constants.MCP, Constants.MCP_EXTENSION_POINT_CONTRIB:
+      case Constants.MCP:
         syncMcpRegistrationConfiguration();
         return;
       case Constants.MCP_TOOLS_STATUS:
@@ -228,7 +230,6 @@ public class LanguageServerSettingManager implements IProxyChangeListener, IProp
   public void syncConfiguration() {
     DidChangeConfigurationParams params = new DidChangeConfigurationParams();
     params.setSettings(settings);
-    updateGithubPanicErrorReport();
     this.copilotLanguageServerConnection.updateConfig(params);
   }
 
@@ -241,25 +242,44 @@ public class LanguageServerSettingManager implements IProxyChangeListener, IProp
     this.copilotLanguageServerConnection.updateConfig(params);
   }
 
-  private void updateGithubPanicErrorReport() {
-    CopilotCore copilotCore = CopilotCore.getPlugin();
-    if (copilotCore != null && copilotCore.getGithubPanicErrorReport() != null) {
-      copilotCore.getGithubPanicErrorReport().setProxyStrictSsl(settings.getHttp().isProxyStrictSsl());
-      copilotCore.getGithubPanicErrorReport().setProxyData(proxyData);
-    }
-  }
-
   /**
    * Sync MCP registration from both extension points and preference store.
    */
   public void syncMcpRegistrationConfiguration() {
+    String approvedExtMcpServers = null;
+    if (CopilotCore.getPlugin().getFeatureFlags().isMcpContributionPointEnabled()) {
+      // Defensive null-chain: callers from very early startup paths (e.g. CopilotUi.start()) may
+      // run before the ChatServiceManager singleton field is assigned. The extension-point flow
+      // delivers its own state via TOPIC_MCP_EXTENSION_POINT_REGISTRATION_COMPLETED, so missing it
+      // here just means the LSP gets the manual MCP state for now and the verified state arrives
+      // shortly after via that subscription.
+      var chatServiceManager = CopilotUi.getPlugin().getChatServiceManager();
+      if (chatServiceManager != null) {
+        McpExtensionPointManager mgr = chatServiceManager.getMcpExtensionPointManager();
+        if (mgr != null) {
+          approvedExtMcpServers = mgr.getApprovedExtMcpServers();
+        }
+      }
+    }
+    syncMcpRegistrationConfiguration(approvedExtMcpServers);
+  }
+
+  /**
+   * Sync MCP registration to the language server using the supplied extension-contributed approved
+   * servers JSON. Used by callers that already have the approved JSON in hand - notably the
+   * subscriber to {@link CopilotEventConstants#TOPIC_MCP_EXTENSION_POINT_REGISTRATION_COMPLETED} -
+   * so they do not need to traverse {@code CopilotUi.getChatServiceManager()} to look it up.
+   *
+   * @param approvedExtMcpServers JSON for the approved extension-contributed MCP servers, or
+   *     {@code null} when none are approved or the contribution point is disabled.
+   */
+  public void syncMcpRegistrationConfiguration(String approvedExtMcpServers) {
     // From manual configuration
     settings.setMcpServers(preferenceStore.getString(Constants.MCP));
 
     // From McpRegistration extension point
     if (CopilotCore.getPlugin().getFeatureFlags().isMcpContributionPointEnabled()) {
-      McpExtensionPointManager mgr = CopilotUi.getPlugin().getChatServiceManager().getMcpExtensionPointManager();
-      settings.addMcpServers(mgr.getApprovedExtMcpServers());
+      settings.addMcpServers(approvedExtMcpServers);
     }
 
     syncSingleConfiguration(new CopilotLanguageServerSettings(null, null, null, settings.getGithubSettings()));

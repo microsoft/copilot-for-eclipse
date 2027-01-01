@@ -4,18 +4,35 @@
 package com.microsoft.copilot.eclipse.core.lsp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.net.URI;
+import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
+import com.google.gson.Gson;
 import org.eclipse.core.resources.IFile;
+import org.eclipse.core.resources.IProject;
+import org.eclipse.core.resources.IWorkspaceRoot;
+import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.e4.core.contexts.EclipseContextFactory;
+import org.eclipse.e4.core.services.events.IEventBroker;
+import org.eclipse.lsp4j.WorkspaceFolder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,15 +40,19 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.osgi.framework.FrameworkUtil;
+import org.osgi.service.event.EventHandler;
 
 import com.microsoft.copilot.eclipse.core.CopilotCore;
 import com.microsoft.copilot.eclipse.core.FeatureFlags;
 import com.microsoft.copilot.eclipse.core.chat.service.IChatServiceManager;
 import com.microsoft.copilot.eclipse.core.chat.service.IReferencedFileService;
+import com.microsoft.copilot.eclipse.core.events.CopilotEventConstants;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.ConversationCapabilities;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.ConversationContextParams;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.CurrentEditorContext;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.DidChangeFeatureFlagsParams;
+import com.microsoft.copilot.eclipse.core.lsp.protocol.policy.DidChangePolicyParams;
 import com.microsoft.copilot.eclipse.core.utils.FileUtils;
 
 @ExtendWith(MockitoExtension.class)
@@ -129,6 +150,72 @@ class CopilotLanguageClientTests {
       verify(mockFeatureFlags).setAgentModeEnabled(true);
       verify(mockFeatureFlags).setMcpEnabled(true);
       verify(mockFeatureFlags).setByokEnabled(true);
+    }
+  }
+
+  @Test
+  void testOnDidChangePolicy_publishesAutoModelPolicyEventOnlyWhenValueChanges() throws InterruptedException {
+    IEventBroker eventBroker = EclipseContextFactory
+        .getServiceContext(FrameworkUtil.getBundle(getClass()).getBundleContext())
+        .get(IEventBroker.class);
+    assertNotNull(eventBroker);
+
+    CountDownLatch eventReceived = new CountDownLatch(1);
+    CountDownLatch duplicateEventReceived = new CountDownLatch(1);
+    AtomicInteger eventCount = new AtomicInteger();
+    AtomicReference<Object> eventData = new AtomicReference<>();
+    EventHandler eventHandler = event -> {
+      eventData.set(event.getProperty(IEventBroker.DATA));
+      if (eventCount.incrementAndGet() == 1) {
+        eventReceived.countDown();
+      } else {
+        duplicateEventReceived.countDown();
+      }
+    };
+    eventBroker.subscribe(CopilotEventConstants.TOPIC_DID_CHANGE_AUTO_MODEL_POLICY, eventHandler);
+
+    DidChangePolicyParams params = new Gson().fromJson("""
+        {
+          "mcp.contributionPoint.enabled": false,
+          "customAgent.enabled": true,
+          "agentMode.autoApproval.enabled": true,
+          "autoModel.enabled": false
+        }
+        """, DidChangePolicyParams.class);
+    FeatureFlags featureFlags = new FeatureFlags();
+
+    try (MockedStatic<CopilotCore> copilotCoreMock = Mockito.mockStatic(CopilotCore.class)) {
+      copilotCoreMock.when(CopilotCore::getPlugin).thenReturn(plugin);
+      when(plugin.getFeatureFlags()).thenReturn(featureFlags);
+
+      client.onDidChangePolicy(params);
+
+      assertTrue(eventReceived.await(5, TimeUnit.SECONDS));
+      assertEquals(Boolean.FALSE, eventData.get());
+
+      client.onDidChangePolicy(params);
+
+      assertFalse(duplicateEventReceived.await(500, TimeUnit.MILLISECONDS));
+      assertEquals(1, eventCount.get());
+    } finally {
+      eventBroker.unsubscribe(eventHandler);
+    }
+  }
+
+  @Test
+  void testWorkspaceFolders_withProjects_returnsOnlyWorkspaceRoot() throws Exception {
+    IWorkspaceRoot root = ResourcesPlugin.getWorkspace().getRoot();
+    IProject project = root.getProject("WorkspaceFoldersTestProject");
+    project.create(new NullProgressMonitor());
+    project.open(new NullProgressMonitor());
+
+    try {
+      List<WorkspaceFolder> folders = client.workspaceFolders().get(5, TimeUnit.SECONDS);
+
+      assertEquals(1, folders.size());
+      assertEquals(root.getLocation().toFile().toPath(), Path.of(URI.create(folders.get(0).getUri())));
+    } finally {
+      project.delete(true, true, new NullProgressMonitor());
     }
   }
 }

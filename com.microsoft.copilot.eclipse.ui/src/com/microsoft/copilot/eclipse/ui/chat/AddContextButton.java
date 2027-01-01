@@ -27,6 +27,8 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.PlatformUI;
 
+import com.microsoft.copilot.eclipse.core.utils.FileUtils;
+import com.microsoft.copilot.eclipse.ui.CopilotImages;
 import com.microsoft.copilot.eclipse.ui.CopilotUi;
 import com.microsoft.copilot.eclipse.ui.chat.services.ReferencedFileService;
 import com.microsoft.copilot.eclipse.ui.i18n.Messages;
@@ -50,7 +52,7 @@ public class AddContextButton extends Composite {
     setLayout(layout);
 
     btnAttachIcon = UiUtils.createIconButton(this, SWT.PUSH | SWT.FLAT);
-    Image attachImage = UiUtils.buildImageFromPngPath("/icons/chat/attach_context.png");
+    Image attachImage = CopilotImages.getImage(CopilotImages.IMG_CHAT_ATTACH_CONTEXT);
     btnAttachIcon.setImage(attachImage);
     String attachTooltip = Messages.chat_addContext_tooltip;
     btnAttachIcon.setToolTipText(attachTooltip);
@@ -59,11 +61,6 @@ public class AddContextButton extends Composite {
       @Override
       public void widgetSelected(SelectionEvent e) {
         openFilePickerAndAddFiles();
-      }
-    });
-    btnAttachIcon.addDisposeListener(e -> {
-      if (attachImage != null && !attachImage.isDisposed()) {
-        attachImage.dispose();
       }
     });
   }
@@ -94,12 +91,12 @@ public class AddContextButton extends Composite {
       Set<String> selectedFileUris = new HashSet<>();
       for (Object selectedFile : selectedFiles) {
         if (selectedFile instanceof IFile file) {
-          URI fileUri = file.getLocationURI();
+          URI fileUri = FileUtils.getResourceAsUri(file);
           if (fileUri != null && selectedFileUris.add(fileUri.toASCIIString())) {
             result.add(file);
           }
         } else if (selectedFile instanceof IFolder folder) {
-          URI folderUri = folder.getLocationURI();
+          URI folderUri = FileUtils.getResourceAsUri(folder);
           if (folderUri != null && selectedFileUris.add(folderUri.toASCIIString())) {
             result.add(folder);
           }

@@ -13,7 +13,7 @@ This is the **GitHub Copilot for Eclipse** plugin - an Eclipse IDE extension tha
 - **Multi-Platform Support**: Windows, macOS (x64/aarch64), and Linux (x64/aarch64)
 
 ### Tech Stack
-- **Java**: Primary language (Java 17+, with Eclipse 4.31+ requiring Java 21+)
+- **Java**: Primary language (Java 21+, with Eclipse 4.38+ requiring Java 21+)
 - **Eclipse RCP/OSGi**: Plugin architecture using Eclipse platform APIs
 - **Maven/Tycho**: Build system for Eclipse plugin development
 - **LSP4E**: Language Server Protocol integration for Eclipse
@@ -46,7 +46,7 @@ You MUST verify compilation and code quality before declaring work complete!
 - Root POM coordinates multi-module build with Tycho
 - Each bundle/feature/test has its own POM inheriting from root
 - Checkstyle validation runs during `verify` phase
-- Target platform defined in `base.target`, `target-terminal.target`, `target-tm-terminal.target`
+- Target platform defined in `target-platforms/2025-12.target`
 
 ### Code Change Review Trigger
 
@@ -116,12 +116,6 @@ The project follows Eclipse plugin conventions with multiple OSGi bundles:
 - **Purpose**: Implementation for modern Eclipse Terminal (Eclipse 4.37+)
 - **Service**: `IRunInTerminalTool` implementation
 - **Dependencies**: `org.eclipse.terminal.*` packages
-
-**`com.microsoft.copilot.eclipse.ui.terminal.tm`** - TM Terminal integration (legacy)
-- **Package**: `com.microsoft.copilot.eclipse.ui.terminal.tm`
-- **Purpose**: Implementation for TM Terminal (Eclipse 4.36 and lower)
-- **Service**: `IRunInTerminalTool` implementation
-- **Dependencies**: `org.eclipse.tm.terminal.*` packages
 
 #### Platform-Specific Agent Bundles
 
@@ -301,13 +295,32 @@ CompletableFuture.supplyAsync(() -> {
 
 #### Resource Management
 
-**When** creating SWT resources (fonts, images) → dispose them when done; Colors do not need disposal in modern SWT
+**When** accessing SWT resources (fonts, images) → prefer accessing them via a plug-in's registry; in that case never dispose them
+
+**When** accessing SWT resources via a registry is not possible → you must dispose the resources you create
+yourself: `Image`, `GC`, `Cursor`, `Region`, `Path`, `Pattern`. `Color` and `Font` are auto-disposed in recent
+SWT. Never dispose system colors/fonts, registry-owned images/fonts, or `Display`/`Shell` (framework-managed)
+
+**When** designing a registry → store `ImageDescriptor`s (not eagerly created `Image`s); the registry creates
+and caches the `Image` lazily on first access and disposes it at display shutdown
 
 **When** using shared resources → do not dispose resources from other bundles
 
 **When** child has a parent → resources with a defined parent (e.g., Label with parent Composite) do not need explicit disposal
 
 **When** using streams/files → use try-with-resources for Eclipse resources (IFile, IDocument)
+
+##### Image Registries
+
+A plug-in's images can be offered using an `ImageRegistry`. We have `CopilotImages` in 
+`com.microsoft.copilot.eclipse.ui` and `CopilotJobsImages` in `com.microsoft.copilot.eclipse.ui.jobs`.
+The registry loads each image once, caches it, and disposes it automatically when the workbench shuts down.
+
+**When** accessing *static* images, always prefer using image registries. Do NOT pass image path `"/icons/...png"`
+string literals around the code base.
+
+**When** disposing → do NOT dispose images obtained from a registry or from shared images; the registry owns
+them. Only dispose images you constructed yourself with `new Image(...)`.
 
 #### Error Handling
 
@@ -517,6 +530,9 @@ CompletableFuture.runAsync(() -> {
 
 **When** adding user-facing text → externalize in `Messages.properties` using Eclipse NLS pattern
 
+**When** naming focusable controls for accessibility → use non-empty names that are unique among sibling controls;
+distinguish repeated controls with stable context or an ordinal
+
 **When** implementing context menus → prefer simple, predictable visibility logic
 
 **When** opening preference dialogs → show only relevant pages
@@ -547,7 +563,7 @@ CompletableFuture.runAsync(() -> {
 
 **When** writing tests → use JUnit 5 for core logic; integration tests for Eclipse integration
 
-**When** adding dependencies → only add necessary bundles; check `base.target` for Eclipse 2024-03 version constraints
+**When** adding dependencies → only add necessary bundles; check `target-platforms/2025-12.target` for Eclipse 2025-12 version constraints
 
 **When** targeting Eclipse versions → support multiple versions when possible
 

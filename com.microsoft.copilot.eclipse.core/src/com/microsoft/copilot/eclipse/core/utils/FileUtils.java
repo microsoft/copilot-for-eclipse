@@ -76,30 +76,40 @@ public class FileUtils {
    * @return A URI string or null if no URI could be determined
    */
   public static String getResourceUri(IResource resource) {
+    URI uri = getResourceAsUri(resource);
+    return uri != null ? uri.toASCIIString() : null;
+  }
+
+  /**
+   * Gets a URI for a resource using multiple approaches.
+   *
+   * @param resource The resource
+   * @return A URI or null if no URI could be determined
+   */
+  public static URI getResourceAsUri(IResource resource) {
     if (resource == null) {
       return null;
     }
 
     // Try standard file location first
     if (resource.getLocation() != null) {
-      URI url = LSPEclipseUtils.toUri(resource);
-      if (url != null) {
-        return url.toASCIIString();
+      URI uri = LSPEclipseUtils.toUri(resource);
+      if (uri != null) {
+        return uri;
       }
     }
 
     // Try getting direct URI (works for remote resources)
     if (resource.getLocationURI() != null) {
-      URI url = resource.getLocationURI();
-      if (url != null) {
-        return url.toASCIIString();
-      }
+      return resource.getLocationURI();
     }
-
-    // Fall back to platform resource URI
-    // See:
-    // https://help.eclipse.org/latest/topic/org.eclipse.platform.doc.isv/reference/api/org/eclipse/e4/ui/css/swt/helpers/URI.html#createPlatformResourceURI(java.lang.String,boolean)
-    return "platform:/resource" + resource.getFullPath().toString();
+    String fileUri = "platform:/resource" + resource.getFullPath().toPortableString();
+    try {
+      return new URI("platform", null, "/resource" + resource.getFullPath().toPortableString(), null);
+    } catch (URISyntaxException e) {
+      CopilotCore.LOGGER.error("Invalid file URI: " + fileUri, e);
+    }
+    return null;
   }
 
   /**
@@ -179,6 +189,53 @@ public class FileUtils {
       CopilotCore.LOGGER.error("Invalid file URI: " + fileUri, e);
     }
     return null;
+  }
+
+  /**
+   * Resolves an absolute local filesystem path from a path or file URI.
+   *
+   * @param filePath the path or URI to resolve
+   * @return the local filesystem path, or null if the input is not an absolute local path
+   */
+  @Nullable
+  public static Path getLocalFilePath(String filePath) {
+    if (StringUtils.isBlank(filePath)) {
+      return null;
+    }
+
+    try {
+      // For file URIs, '#' is always a fragment delimiter (literal '#' in filenames is encoded as %23).
+      if (filePath.startsWith("file:")) {
+        String uriWithoutFragment = stripFragment(filePath);
+        return Paths.get(new URI(uriWithoutFragment)).toAbsolutePath().normalize();
+      }
+
+      String pathWithoutFragment = stripFragment(filePath);
+      if (URI_SCHEME_PATTERN.matcher(pathWithoutFragment).find() && !hasDriveLetter(pathWithoutFragment)) {
+        return null;
+      }
+
+      // For raw paths, try the full string first since '#' is a valid filename character on Unix/Linux.
+      // Only fall back to stripping the fragment if the full path doesn't exist.
+      Path fullPath = Paths.get(filePath);
+      if (fullPath.isAbsolute()) {
+        if (Files.exists(fullPath)) {
+          return fullPath.toAbsolutePath().normalize();
+        }
+        // Fall back: treat '#...' as a line-number fragment
+        Path strippedPath = Paths.get(pathWithoutFragment);
+        return strippedPath.isAbsolute() ? strippedPath.toAbsolutePath().normalize() : null;
+      }
+      return null;
+    } catch (IllegalArgumentException | URISyntaxException e) {
+      CopilotCore.LOGGER.error("Invalid local file path: " + filePath, e);
+      return null;
+    }
+  }
+
+  private static String stripFragment(String pathOrUri) {
+    int fragmentIndex = pathOrUri.indexOf('#');
+    return fragmentIndex > 0 ? pathOrUri.substring(0, fragmentIndex) : pathOrUri;
   }
 
   /**

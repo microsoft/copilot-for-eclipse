@@ -43,6 +43,7 @@ import com.microsoft.copilot.eclipse.ui.chat.ModelPickerGroupsBuilder;
 import com.microsoft.copilot.eclipse.ui.i18n.Messages;
 import com.microsoft.copilot.eclipse.ui.swt.DropdownButton;
 import com.microsoft.copilot.eclipse.ui.utils.ModelUtils;
+import com.microsoft.copilot.eclipse.ui.utils.ModelUtils.ContextWindowOption;
 
 /**
  * Service for managing AI models and their selection. Handles all model-related functionality including persistence,
@@ -50,12 +51,11 @@ import com.microsoft.copilot.eclipse.ui.utils.ModelUtils;
  */
 public class ModelService extends ChatBaseService {
 
-  private static final String AUTO_MODEL_ID = "auto";
-
   // models for the model picker
   private IObservableValue<Map<String, CopilotModel>> modelObservable;
   private IObservableValue<CopilotModel> activeModelObservable;
   private IObservableValue<Map<String, String>> reasoningEffortObservable;
+  private IObservableValue<Map<String, Integer>> contextWindowObservable;
   // Used to update modelObservable
   private Map<String, CopilotModel> copilotModels = new HashMap<>();
   private Map<String, CopilotModel> registeredByokModels = new HashMap<>();
@@ -66,6 +66,7 @@ public class ModelService extends ChatBaseService {
 
   private final Map<DropdownButton, ISideEffect[]> modelButtonSideEffects = new HashMap<>();
   private ISideEffect actionBarSideEffect;
+  private ISideEffect modelAvailabilitySideEffect;
 
   // Event communication
   private IEventBroker eventBroker;
@@ -73,6 +74,7 @@ public class ModelService extends ChatBaseService {
   private EventHandler chatModeChangedEventHandler;
   private EventHandler byokModelsUpdatedEventHandler;
   private EventHandler featureFlagsChangedEventHandler;
+  private EventHandler autoModelPolicyChangedEventHandler;
   private EventHandler customModeModelChangedEventHandler;
 
   /**
@@ -90,6 +92,11 @@ public class ModelService extends ChatBaseService {
         initialEfforts = initialPreference.getReasoningEffortSnapshot();
       }
       reasoningEffortObservable = new WritableValue<>(initialEfforts, Map.class);
+      Map<String, Integer> initialContextWindows = Map.of();
+      if (initialPreference != null) {
+        initialContextWindows = initialPreference.getContextWindowSnapshot();
+      }
+      contextWindowObservable = new WritableValue<>(initialContextWindows, Map.class);
     });
 
     initializeEventHandlers();
@@ -120,6 +127,7 @@ public class ModelService extends ChatBaseService {
         Map<String, List<ByokModel>> byokModels = (Map<String, List<ByokModel>>) modelsMap;
         saveRegisteredByokModels(byokModels);
         reconcileReasoningEfforts();
+        reconcileContextWindows();
         ensureRealm(() -> updateModelsForChatMode(currentChatMode));
       }
     };
@@ -128,6 +136,13 @@ public class ModelService extends ChatBaseService {
     featureFlagsChangedEventHandler = event -> {
       Object property = event.getProperty(IEventBroker.DATA);
       if (property instanceof DidChangeFeatureFlagsParams) {
+        initializeModels();
+      }
+    };
+
+    autoModelPolicyChangedEventHandler = event -> {
+      Object property = event.getProperty(IEventBroker.DATA);
+      if (property instanceof Boolean) {
         initializeModels();
       }
     };
@@ -159,6 +174,8 @@ public class ModelService extends ChatBaseService {
       eventBroker.subscribe(CopilotEventConstants.TOPIC_CHAT_MODE_CHANGED, chatModeChangedEventHandler);
       eventBroker.subscribe(CopilotEventConstants.TOPIC_CHAT_BYOK_MODELS_UPDATED, byokModelsUpdatedEventHandler);
       eventBroker.subscribe(CopilotEventConstants.TOPIC_CHAT_DID_CHANGE_FEATURE_FLAGS, featureFlagsChangedEventHandler);
+      eventBroker.subscribe(CopilotEventConstants.TOPIC_DID_CHANGE_AUTO_MODEL_POLICY,
+          autoModelPolicyChangedEventHandler);
       eventBroker.subscribe(CopilotEventConstants.TOPIC_CHAT_CUSTOM_MODE_MODEL_CHANGED,
           customModeModelChangedEventHandler);
     } else {
@@ -175,6 +192,7 @@ public class ModelService extends ChatBaseService {
             fetchCopilotModels();
             fetchByokModels();
             reconcileReasoningEfforts();
+            reconcileContextWindows();
             ensureRealm(() -> {
               updateModelsForChatMode(currentChatMode);
             });
@@ -193,27 +211,26 @@ public class ModelService extends ChatBaseService {
   private void fetchCopilotModels() throws InterruptedException, ExecutionException {
     CopilotModel[] modelArray = lsConnection.listModels().get();
     Map<String, CopilotModel> newModels = new HashMap<>();
+    CopilotModel newDefaultModel = null;
+    CopilotModel newFallbackModel = null;
 
     for (CopilotModel model : modelArray) {
-      // TODO: remove it once CLS supports filtering models by preview flag
-      if (!CopilotCore.getPlugin().getFeatureFlags().isClientPreviewFeatureEnabled()
-          && AUTO_MODEL_ID.equals(model.getId())) {
-        continue;
-      }
       boolean supportsChat = model.getScopes().contains(CopilotScope.CHAT_PANEL);
       boolean supportsAgent = model.getScopes().contains(CopilotScope.AGENT_PANEL);
       if (supportsChat || supportsAgent) {
         newModels.put(model.getModelKey(), model);
       }
       if (model.isChatDefault()) {
-        defaultModel = model;
+        newDefaultModel = model;
       }
       if (model.isChatFallback()) {
-        fallbackModel = model;
+        newFallbackModel = model;
       }
     }
 
     copilotModels = newModels;
+    defaultModel = newDefaultModel;
+    fallbackModel = newFallbackModel;
   }
 
   private void fetchByokModels() throws InterruptedException, ExecutionException {
@@ -245,7 +262,7 @@ public class ModelService extends ChatBaseService {
     }
 
     if (defaultModel != null) {
-      return defaultModel.getId();
+      return defaultModel.getModelKey();
     }
 
     return null;
@@ -274,7 +291,7 @@ public class ModelService extends ChatBaseService {
     ensureRealm(() -> {
       modelObservable.setValue(modelsForCurrentMode);
       // Validate and set active model for the current mode
-      validateAndSetActiveModelForMode(modelsForCurrentMode, scope);
+      validateAndSetActiveModelForMode(modelsForCurrentMode);
     });
   }
 
@@ -282,23 +299,45 @@ public class ModelService extends ChatBaseService {
    * Validate and set the appropriate active model for the current chat mode. This method handles the logic of restoring
    * user preference or falling back to default.
    */
-  private void validateAndSetActiveModelForMode(Map<String, CopilotModel> modelsForCurrentMode, String scope) {
+  private void validateAndSetActiveModelForMode(Map<String, CopilotModel> modelsForCurrentMode) {
     CopilotModel currentActive = getActiveModel();
+    String restoredModelKey = restoreActiveModel();
+    CopilotModel restoredModel = restoredModelKey == null ? null : modelsForCurrentMode.get(restoredModelKey);
+    if (restoredModel != null) {
+      if (currentActive != restoredModel) {
+        ensureRealm(() -> activeModelObservable.setValue(restoredModel));
+      }
+      return;
+    }
+
     boolean isCurrentModelAvailable = currentActive != null
         && modelsForCurrentMode.containsKey(currentActive.getModelKey());
     if (currentActive == null || !isCurrentModelAvailable) {
-      // Try to restore user's preferred model if it's available in current mode
-      String restoredModelId = restoreActiveModel();
-      if (restoredModelId != null && modelsForCurrentMode.containsKey(restoredModelId)) {
-        ensureRealm(() -> activeModelObservable.setValue(modelsForCurrentMode.get(restoredModelId)));
-        return;
-      }
-      // fall back the first available model in the current mode
-      if (!modelsForCurrentMode.isEmpty()) {
-        CopilotModel firstModel = modelsForCurrentMode.values().iterator().next();
-        ensureRealm(() -> activeModelObservable.setValue(firstModel));
+      CopilotModel replacementModel = selectReplacementModel(modelsForCurrentMode);
+      if (replacementModel != null) {
+        ensureRealm(() -> activeModelObservable.setValue(replacementModel));
       }
     }
+  }
+
+  private CopilotModel selectReplacementModel(Map<String, CopilotModel> modelsForCurrentMode) {
+    if (defaultModel != null) {
+      CopilotModel availableDefaultModel = modelsForCurrentMode.get(defaultModel.getModelKey());
+      if (availableDefaultModel != null) {
+        return availableDefaultModel;
+      }
+    }
+    return modelsForCurrentMode.keySet().stream()
+        .sorted()
+        .findFirst()
+        .map(modelsForCurrentMode::get)
+        .orElse(null);
+  }
+
+  private void persistModelSelection(CopilotModel model) {
+    UserPreference preference = getUserPreference();
+    preference.setChatModel(model.getModelKey());
+    CompletableFuture.runAsync(this::persistUserPreference);
   }
 
   private String modeToScope(ChatMode mode) {
@@ -336,28 +375,20 @@ public class ModelService extends ChatBaseService {
   public void setActiveModel(String modelName) {
     Map<String, CopilotModel> currentModels = modelObservable.getValue();
 
-    // Find model by model name and get its composite key
-    String compositeKey = null;
-    final CopilotModel model;
-    CopilotModel foundModel = null;
-
-    for (Map.Entry<String, CopilotModel> entry : currentModels.entrySet()) {
-      if (entry.getValue().getModelName().equals(modelName)) {
-        compositeKey = entry.getKey();
-        foundModel = entry.getValue();
-        break;
+    final CopilotModel model = currentModels.values().stream()
+        .filter(candidateModel -> candidateModel.getModelName().equals(modelName))
+        .findFirst()
+        .orElse(null);
+    if (model != null) {
+      CopilotModel activeModel = getActiveModel();
+      if (activeModel != null && activeModel.getModelKey().equals(model.getModelKey())) {
+        return;
       }
-    }
-    model = foundModel;
-    if (model != null && compositeKey != null) {
-      // Persist using the composite key for proper identification
-      UserPreference preference = getUserPreference();
-      preference.setChatModel(compositeKey);
       // Persist asynchronously to avoid deadlock: persistUserPreference() calls
       // persistence().get() which blocks waiting for the LSP listener thread.
       // If called on the UI thread while the listener is in syncExec, both threads
       // deadlock.
-      CompletableFuture.runAsync(this::persistUserPreference);
+      persistModelSelection(model);
 
       // Update observable
       ensureRealm(() -> activeModelObservable.setValue(model));
@@ -371,6 +402,15 @@ public class ModelService extends ChatBaseService {
    */
   public CopilotModel getActiveModel() {
     return activeModelObservable.getValue();
+  }
+
+  /**
+   * Check if an active model is set. Chat requests require one.
+   *
+   * @return true if an active model is set
+   */
+  public boolean hasActiveModel() {
+    return getActiveModel() != null;
   }
 
   /**
@@ -518,6 +558,134 @@ public class ModelService extends ChatBaseService {
   }
 
   /**
+    * Returns the user-selected context-window size (a price tier's {@code maxContext} token count) for the given model,
+    * or {@code null} when the user has not made a selection. The persisted snapshot is kept in sync with the current
+    * model inventory by {@link #reconcileContextWindows()} after each model fetch, so this method is a pure lookup.
+    *
+    * @param model the model to query
+    * @return the selected context-window size, or {@code null}
+    */
+  private Integer getSelectedContextWindow(CopilotModel model) {
+    UserPreference preference = getUserPreference();
+    return preference != null ? preference.getContextWindow(model.getModelKey()) : null;
+  }
+
+  /**
+   * Resolves the effective context-window option for the given model: the option matching the user's persisted
+   * selection when it is still offered, otherwise the model's default option (see
+   * {@link ModelUtils#resolveDefaultContextWindowOption(CopilotModel)}). Returns {@code null} for models that offer no
+   * selectable context-window options.
+   *
+   * @param model the model to query
+   * @return the effective context-window option, or {@code null}
+   */
+  public ContextWindowOption resolveEffectiveContextWindowOption(CopilotModel model) {
+    if (model == null) {
+      return null;
+    }
+    Integer selectedValue = getSelectedContextWindow(model);
+    ContextWindowOption selected = ModelUtils.findContextWindowOption(model, selectedValue);
+    return selected != null ? selected : ModelUtils.resolveDefaultContextWindowOption(model);
+  }
+
+  /**
+   * Resolves the effective context-window display size (e.g. {@code 1M}) to show in the model picker suffix for the
+   * given model, or {@code null} when the model offers no context-window options.
+   *
+   * @param model the model to query
+   * @return the formatted display size, or {@code null}
+   */
+  public String resolveEffectiveContextWindowText(CopilotModel model) {
+    ContextWindowOption option = resolveEffectiveContextWindowOption(model);
+    return option == null ? null : ModelUtils.formatTokenCount(ModelUtils.getContextWindowDisplaySize(model, option));
+  }
+
+  /**
+   * Resolves the context-window size that should be forwarded to the language server for the given model: the user's
+   * explicit selection when present, otherwise the model's default tier. Returns {@code null} for models that do not
+   * expose a selectable context window (see {@link ModelUtils#supportsContextWindowSelection(CopilotModel)}), so the
+   * field is omitted for single-tier models and older servers are unaffected.
+   *
+   * @param model the model that will receive the request
+   * @return the {@code maxContext} token count, or {@code null} to omit
+   */
+  public Integer resolveEffectiveContextWindow(CopilotModel model) {
+    if (!ModelUtils.supportsContextWindowSelection(model)) {
+      return null;
+    }
+    ContextWindowOption option = resolveEffectiveContextWindowOption(model);
+    return option == null ? null : Integer.valueOf(option.maxContext());
+  }
+
+  /**
+   * Persists the user-selected context-window size for the given model and updates dependent observers.
+   *
+   * @param model the model to update
+   * @param contextWindow the context-window size to store, or {@code null} to clear
+   */
+  public void setSelectedContextWindow(CopilotModel model, Integer contextWindow) {
+    if (model == null) {
+      return;
+    }
+    UserPreference preference = getUserPreference();
+    if (preference == null) {
+      return;
+    }
+    if (!preference.setContextWindow(model.getModelKey(), contextWindow)) {
+      return;
+    }
+    CompletableFuture.runAsync(this::persistUserPreference);
+    // Publish a fresh snapshot to drive bound picker re-renders. The actual rendering reads
+    // resolveEffectiveContextWindowText (which queries UserPreference), so this observable serves purely as a change
+    // signal.
+    ensureRealm(() -> contextWindowObservable.setValue(preference.getContextWindowSnapshot()));
+  }
+
+  /**
+   * Reconciles the persisted context-window snapshot with the current model inventory
+   * ({@link #copilotModels} ∪ {@link #registeredByokModels}). Entries are kept only when the model still exists and
+   * the stored size still matches one of that model's advertised context-window options; everything else is dropped.
+   * The map is replaced atomically.
+   *
+   * <p>Skipped when the inventory is empty (e.g. the very first fetch has not produced results yet or both fetches
+   * failed) so a transient outage cannot wipe every stored selection.
+   */
+  private void reconcileContextWindows() {
+    if (copilotModels.isEmpty() && registeredByokModels.isEmpty()) {
+      return;
+    }
+    UserPreference preference = getUserPreference();
+    if (preference == null) {
+      return;
+    }
+    Map<String, Integer> snapshot = preference.getContextWindowSnapshot();
+    if (snapshot.isEmpty()) {
+      return;
+    }
+    Map<String, CopilotModel> inventory = new HashMap<>();
+    for (CopilotModel model : copilotModels.values()) {
+      inventory.put(model.getModelKey(), model);
+    }
+    for (CopilotModel model : registeredByokModels.values()) {
+      inventory.put(model.getModelKey(), model);
+    }
+    Map<String, Integer> reconciled = new HashMap<>();
+    for (Map.Entry<String, Integer> entry : snapshot.entrySet()) {
+      CopilotModel model = inventory.get(entry.getKey());
+      if (model == null) {
+        continue;
+      }
+      if (ModelUtils.findContextWindowOption(model, entry.getValue()) != null) {
+        reconciled.put(entry.getKey(), entry.getValue());
+      }
+    }
+    if (preference.setContextWindows(reconciled)) {
+      CompletableFuture.runAsync(this::persistUserPreference);
+      ensureRealm(() -> contextWindowObservable.setValue(preference.getContextWindowSnapshot()));
+    }
+  }
+
+  /**
    * Binds a {@link DropdownButton} to this service for model selection. The button displays model groups with per-item
    * tooltips and billing suffixes.
    *
@@ -536,6 +704,7 @@ public class ModelService extends ChatBaseService {
       ISideEffect modelsSideEffect = ISideEffect.create(() -> {
         Map<String, CopilotModel> modelMap = this.modelObservable.getValue();
         this.reasoningEffortObservable.getValue();
+        this.contextWindowObservable.getValue();
         if (picker.isDisposed() || modelMap.isEmpty()) {
           return Collections.emptyMap();
         }
@@ -543,9 +712,8 @@ public class ModelService extends ChatBaseService {
       }, (Map<String, CopilotModel> modelMap) -> rebuildPickerItems(picker, modelMap));
 
       // Active-model render path: only depends on the active model. The button-face text is read from the matching
-      // DropdownItem's selectedLabel (populated by ModelPickerGroupsBuilder with the effective effort), which is
-      // refreshed by modelsSideEffect above whenever the reasoning-effort observable changes. There is no need to
-      // track the effort observable here.
+      // DropdownItem's selectedLabel, which modelsSideEffect refreshes whenever the effective reasoning effort or
+      // context window changes. There is no need to track those observables here.
       ISideEffect activeModelSideEffect = ISideEffect.create(this.activeModelObservable::getValue,
           (CopilotModel activeModel) -> {
             if (activeModel == null || picker.isDisposed()) {
@@ -579,7 +747,7 @@ public class ModelService extends ChatBaseService {
     FeatureFlags flags = CopilotCore.getPlugin().getFeatureFlags();
     boolean showByokManageOption = flags == null || flags.isByokEnabled();
     picker.setItemGroups(ModelPickerGroupsBuilder.build(modelMap, showAddPremiumModelOption, showByokManageOption,
-        this::resolveEffectiveReasoningEffort));
+        this::resolveEffectiveReasoningEffort, this::resolveEffectiveContextWindowText));
   }
 
   /**
@@ -634,6 +802,36 @@ public class ModelService extends ChatBaseService {
     }
   }
 
+  /**
+   * Bind the action bar to enable sending only while an active model is set.
+   *
+   * @param actionBar the action bar to bind
+   */
+  public void bindActionBarForModelAvailability(ActionBar actionBar) {
+    unbindActionBarForModelAvailability(actionBar);
+
+    ensureRealm(() -> {
+      modelAvailabilitySideEffect = ISideEffect.create(this::hasActiveModel, (Boolean available) -> {
+        if (!actionBar.isDisposed()) {
+          actionBar.setModelAvailable(available);
+        }
+      });
+      actionBar.addDisposeListener(e -> unbindActionBarForModelAvailability(actionBar));
+    });
+  }
+
+  /**
+   * Unbind the model availability side effect for a specific action bar.
+   *
+   * @param actionBar the action bar to unbind
+   */
+  public void unbindActionBarForModelAvailability(ActionBar actionBar) {
+    if (modelAvailabilitySideEffect != null) {
+      modelAvailabilitySideEffect.dispose();
+      modelAvailabilitySideEffect = null;
+    }
+  }
+
   private void disposeAllSideEffects() {
     ensureRealm(() -> {
       for (ISideEffect[] effects : modelButtonSideEffects.values()) {
@@ -657,6 +855,7 @@ public class ModelService extends ChatBaseService {
       eventBroker.unsubscribe(chatModeChangedEventHandler);
       eventBroker.unsubscribe(byokModelsUpdatedEventHandler);
       eventBroker.unsubscribe(featureFlagsChangedEventHandler);
+      eventBroker.unsubscribe(autoModelPolicyChangedEventHandler);
       eventBroker.unsubscribe(customModeModelChangedEventHandler);
       eventBroker = null;
     }

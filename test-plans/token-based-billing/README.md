@@ -56,6 +56,9 @@ a chat message.
 | Business           | Business Plan                     | `TBB-test-business.md`     |
 | Enterprise         | Enterprise Plan                   | `TBB-test-enterprise.md`   |
 
+Cross-plan quota and onboarding link destinations are covered by
+[`quota-action-links.md`](quota-action-links.md).
+
 ## Common Preconditions
 - Eclipse is running with the GitHub Copilot for Eclipse plugin installed.
 - The tester has access to the GitHub quota portal at

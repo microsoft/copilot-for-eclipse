@@ -12,9 +12,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
-import org.eclipse.core.runtime.Platform;
 import org.eclipse.jdt.annotation.Nullable;
-import org.osgi.framework.Bundle;
 
 import com.microsoft.copilot.eclipse.core.CopilotCore;
 import com.microsoft.copilot.eclipse.core.chat.ChatEventsManager;
@@ -49,7 +47,6 @@ import com.microsoft.copilot.eclipse.ui.chat.tools.GetErrorsTool;
 import com.microsoft.copilot.eclipse.ui.chat.tools.JavaDebuggerToolAdapter;
 import com.microsoft.copilot.eclipse.ui.chat.tools.RunInTerminalToolAdapter;
 import com.microsoft.copilot.eclipse.ui.chat.tools.RunInTerminalToolAdapter.GetTerminalOutputTool;
-import com.microsoft.copilot.eclipse.ui.dialogs.MissingTerminalDependenciesDialog;
 import com.microsoft.copilot.eclipse.ui.utils.SwtUtils;
 
 /**
@@ -93,11 +90,6 @@ public class AgentToolService implements ToolInvocationListener, TerminalService
         }
       }
     }
-  }
-
-  @Override
-  public void onMissingDependencies(String terminalType, List<String> missingDependencies) {
-    MissingTerminalDependenciesDialog.showIfNotSuppressed(terminalType, missingDependencies);
   }
 
   /**
@@ -294,7 +286,7 @@ public class AgentToolService implements ToolInvocationListener, TerminalService
     SwtUtils.invokeOnDisplayThread(() -> {
       ref.set(activeTurnWidget.requestToolExecutionConfirmation(
           content, params.getInput()));
-      boundChatView.getChatContentViewer().refreshScrollerLayout();
+      boundChatView.getChatContentViewer().refreshLayoutFull();
     });
 
     CompletableFuture<LanguageModelToolConfirmationResult> future = ref.get();

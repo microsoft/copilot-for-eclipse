@@ -3,10 +3,7 @@
 
 package com.microsoft.copilot.eclipse.ui.chat;
 
-import java.net.URI;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -14,15 +11,11 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.apache.commons.lang3.StringUtils;
-import org.eclipse.core.resources.IContainer;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IFolder;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IResource;
-import org.eclipse.core.resources.IWorkspaceRoot;
-import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.e4.core.services.events.IEventBroker;
-import org.eclipse.jdt.annotation.NonNull;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.jface.preference.PreferenceDialog;
@@ -34,7 +27,6 @@ import org.eclipse.jface.text.contentassist.ContentAssistant;
 import org.eclipse.jface.text.contentassist.ICompletionListener;
 import org.eclipse.jface.text.contentassist.ICompletionProposal;
 import org.eclipse.jface.text.contentassist.IContentAssistant;
-import org.eclipse.jface.window.Window;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.events.SelectionAdapter;
@@ -70,6 +62,7 @@ import com.microsoft.copilot.eclipse.core.utils.ChatMessageUtils;
 import com.microsoft.copilot.eclipse.core.utils.FileUtils;
 import com.microsoft.copilot.eclipse.core.utils.PlatformUtils;
 import com.microsoft.copilot.eclipse.core.utils.WorkspaceUtils;
+import com.microsoft.copilot.eclipse.ui.CopilotImages;
 import com.microsoft.copilot.eclipse.ui.CopilotUi;
 import com.microsoft.copilot.eclipse.ui.UiConstants;
 import com.microsoft.copilot.eclipse.ui.chat.contextwindow.ContextSizeDonut;
@@ -105,6 +98,7 @@ public class ActionBar extends Composite implements NewConversationListener {
   private Image sendImage;
   private Image sendDisabledImage;
   private boolean isSendButton = true;
+  private boolean modelAvailable;
   private LinkedHashSet<MessageListener> messageListeners = new LinkedHashSet<>();
   private Button mcpToolButton;
   private Image mcpToolImage;
@@ -213,6 +207,7 @@ public class ActionBar extends Composite implements NewConversationListener {
 
     ModelService modelService = chatServiceManager.getModelService();
     modelService.bindActionBarForSupportVisionChange(this);
+    modelService.bindActionBarForModelAvailability(this);
 
     ChatInputTextViewer tv = new ChatInputTextViewer(borderedActionBar, chatServiceManager);
     tv.setEditable(true);
@@ -236,15 +231,11 @@ public class ActionBar extends Composite implements NewConversationListener {
         if (!isSendButton) {
           return;
         }
-        if (tv.getDocument().get().equals(StringUtils.EMPTY)) {
-          updateButtonState(SendOrCancelButtonStates.SEND_DISABLED);
-        } else {
-          updateButtonState(SendOrCancelButtonStates.SEND_ENABLED);
-        }
+        refreshSendButtonState();
       }
     });
     tv.setSendMessageHandler((message) -> {
-      if (isSendButton) {
+      if (isSendButton && modelAvailable) {
         handleSendMessage();
       }
     });
@@ -336,21 +327,6 @@ public class ActionBar extends Composite implements NewConversationListener {
 
     // Update send to job button and send button together
     updateButtonsLayout();
-
-    this.addDisposeListener(e -> {
-      if (mcpToolImage != null && !mcpToolImage.isDisposed()) {
-        mcpToolImage.dispose();
-      }
-      if (mcpToolDisabledImage != null && !mcpToolDisabledImage.isDisposed()) {
-        mcpToolDisabledImage.dispose();
-      }
-      if (mcpToolDetectedImage != null && !mcpToolDetectedImage.isDisposed()) {
-        mcpToolDetectedImage.dispose();
-      }
-      if (redNoticeImage != null && !redNoticeImage.isDisposed()) {
-        redNoticeImage.dispose();
-      }
-    });
   }
 
   /**
@@ -437,19 +413,21 @@ public class ActionBar extends Composite implements NewConversationListener {
 
     // Add sendToJob button - only visible if clientPreviewFeaturesEnabled
     if (clientPreviewFeaturesEnabled) {
-      if (sendToJobImage == null || sendToJobImage.isDisposed()) {
-        sendToJobImage = UiUtils.buildImageFromPngPath("/icons/chat/send_to_job.png");
+      if (sendToJobImage == null) {
+        sendToJobImage = CopilotImages.getImage(CopilotImages.IMG_CHAT_SEND_TO_JOB);
       }
-      if (sendToJobDisabledImage == null || sendToJobDisabledImage.isDisposed()) {
-        sendToJobDisabledImage = UiUtils.buildImageFromPngPath("/icons/chat/send_to_job_disabled.png");
+      if (sendToJobDisabledImage == null) {
+        sendToJobDisabledImage = CopilotImages.getImage(CopilotImages.IMG_CHAT_SEND_TO_JOB_DISABLED);
       }
 
       this.sendToJobButton = UiUtils.createIconButton(this.bottomRightButtonsComposite, SWT.PUSH | SWT.FLAT);
 
-      boolean hasText = !StringUtils.isBlank(this.inputTextViewer.getContent());
-      this.sendToJobButton.setEnabled(hasText);
-      this.sendToJobButton.setImage(hasText ? sendToJobImage : sendToJobDisabledImage);
+      boolean isEnabled = canSend();
+      this.sendToJobButton.setEnabled(isEnabled);
+      this.sendToJobButton.setImage(isEnabled ? sendToJobImage : sendToJobDisabledImage);
       this.sendToJobButton.setToolTipText(Messages.chat_actionBar_sendToJobButton_Tooltip);
+      AccessibilityUtils.addAccessibilityNameForUiComponent(this.sendToJobButton,
+          Messages.chat_actionBar_sendToJobButton_Tooltip);
       GridData sendToJobGd = new GridData(SWT.LEFT, SWT.CENTER, false, false);
       sendToJobGd.widthHint = sendToJobImage.getImageData().width + 2 * UiConstants.BTN_PADDING;
       sendToJobGd.heightHint = sendToJobImage.getImageData().height + 2 * UiConstants.BTN_PADDING;
@@ -465,10 +443,10 @@ public class ActionBar extends Composite implements NewConversationListener {
 
     // Add toggle button for all modes if it has not been created
     if (btnMsgToggle == null || btnMsgToggle.isDisposed()) {
-      this.sendImage = UiUtils.buildImageFromPngPath("/icons/chat/send.png");
-      this.sendDisabledImage = UiUtils.buildImageFromPngPath("/icons/chat/send_disabled.png");
+      this.sendImage = CopilotImages.getImage(CopilotImages.IMG_CHAT_SEND);
+      this.sendDisabledImage = CopilotImages.getImage(CopilotImages.IMG_CHAT_SEND_DISABLED);
       this.btnMsgToggle = UiUtils.createIconButton(bottomRightButtonsComposite, SWT.PUSH | SWT.FLAT);
-      boolean isEnabled = !StringUtils.isBlank(this.inputTextViewer.getContent());
+      boolean isEnabled = canSend();
       this.btnMsgToggle.setEnabled(isEnabled);
       this.btnMsgToggle.setImage(isEnabled ? this.sendImage : this.sendDisabledImage);
       this.btnMsgToggle.setToolTipText(Messages.chat_actionBar_sendButton_Tooltip);
@@ -484,14 +462,6 @@ public class ActionBar extends Composite implements NewConversationListener {
           } else {
             handleCancelMessage();
           }
-        }
-      });
-      this.btnMsgToggle.addDisposeListener(e -> {
-        if (sendImage != null && !sendImage.isDisposed()) {
-          sendImage.dispose();
-        }
-        if (sendDisabledImage != null && !sendDisabledImage.isDisposed()) {
-          sendDisabledImage.dispose();
         }
       });
       AccessibilityUtils.addAccessibilityNameForUiComponent(this.btnMsgToggle,
@@ -537,19 +507,21 @@ public class ActionBar extends Composite implements NewConversationListener {
   }
 
   private void setUpMcpToolButtonInControlBar(Composite parent) {
-    if (mcpToolImage == null || mcpToolImage.isDisposed()) {
-      mcpToolImage = UiUtils.buildImageFromPngPath("/icons/chat/tools.png");
+    if (mcpToolImage == null) {
+      mcpToolImage = CopilotImages.getImage(CopilotImages.IMG_CHAT_TOOLS);
     }
-    if (mcpToolDisabledImage == null || mcpToolDisabledImage.isDisposed()) {
-      mcpToolDisabledImage = UiUtils.buildImageFromPngPath("/icons/chat/tools_disabled.png");
+    if (mcpToolDisabledImage == null) {
+      mcpToolDisabledImage = CopilotImages.getImage(CopilotImages.IMG_CHAT_TOOLS_DISABLED);
     }
-    if (mcpToolDetectedImage == null || mcpToolDetectedImage.isDisposed()) {
-      mcpToolDetectedImage = UiUtils.buildImageFromPngPath("/icons/chat/tools_detected.png");
+    if (mcpToolDetectedImage == null) {
+      mcpToolDetectedImage = CopilotImages.getImage(CopilotImages.IMG_CHAT_TOOLS_DETECTED);
     }
 
     this.mcpToolButton = UiUtils.createIconButton(parent, SWT.PUSH | SWT.FLAT);
     this.chatServiceManager.getMcpConfigService().bindWithMcpToolButton(mcpToolButton, mcpToolImage,
         mcpToolDisabledImage, mcpToolDetectedImage);
+    AccessibilityUtils.addAccessibilityNameForUiComponent(this.mcpToolButton,
+        Messages.chat_actionBar_toolButton_accessibilityName);
 
     GridData mcpToolGd = new GridData(SWT.LEFT, SWT.CENTER, false, false);
     mcpToolGd.widthHint = mcpToolImage.getImageData().width + 2 * UiConstants.BTN_PADDING;
@@ -584,11 +556,11 @@ public class ActionBar extends Composite implements NewConversationListener {
   }
 
   private void setUpAutoBreakpointButtonInControlBar(Composite parent) {
-    if (autoBreakpointImage == null || autoBreakpointImage.isDisposed()) {
-      autoBreakpointImage = UiUtils.buildImageFromPngPath("/icons/chat/breakpoint_auto.png");
+    if (autoBreakpointImage == null) {
+      autoBreakpointImage = CopilotImages.getImage(CopilotImages.IMG_CHAT_BREAKPOINT_AUTO);
     }
-    if (autoBreakpointDisabledImage == null || autoBreakpointDisabledImage.isDisposed()) {
-      autoBreakpointDisabledImage = UiUtils.buildImageFromPngPath("/icons/chat/breakpoint_auto_disabled.png");
+    if (autoBreakpointDisabledImage == null) {
+      autoBreakpointDisabledImage = CopilotImages.getImage(CopilotImages.IMG_CHAT_BREAKPOINT_AUTO_DISABLED);
     }
 
     this.autoBreakpointButton = UiUtils.createIconButton(parent, SWT.CHECK | SWT.FLAT);
@@ -739,12 +711,38 @@ public class ActionBar extends Composite implements NewConversationListener {
    * Handles the cancel message event.
    */
   public void resetSendButton() {
-    if (this.inputTextViewer.getContent().isEmpty()) {
-      updateButtonState(SendOrCancelButtonStates.SEND_DISABLED);
-    } else {
-      updateButtonState(SendOrCancelButtonStates.SEND_ENABLED);
-    }
+    refreshSendButtonState();
     this.chatServiceManager.getFileToolService().setWorkingSetBarButtonStatus(true);
+  }
+
+  /**
+   * Updates whether a chat model is available. Sending is disabled while no model is available.
+   *
+   * @param available true if an active model is set
+   */
+  public void setModelAvailable(boolean available) {
+    SwtUtils.invokeOnDisplayThreadAsync(() -> {
+      if (isDisposed()) {
+        return;
+      }
+      modelAvailable = available;
+      if (isSendButton) {
+        refreshSendButtonState();
+      }
+      refreshPlaceholder();
+    }, this);
+  }
+
+  private void refreshSendButtonState() {
+    if (canSend()) {
+      updateButtonState(SendOrCancelButtonStates.SEND_ENABLED);
+    } else {
+      updateButtonState(SendOrCancelButtonStates.SEND_DISABLED);
+    }
+  }
+
+  private boolean canSend() {
+    return modelAvailable && !StringUtils.isBlank(this.inputTextViewer.getContent());
   }
 
   /**
@@ -820,11 +818,7 @@ public class ActionBar extends Composite implements NewConversationListener {
           notifySendWithSlug(workDoneToken, message, UiConstants.GITHUB_COPILOT_CODING_AGENT_SLUG, selectedProjectPath);
         } else {
           // Dialog was cancelled, reset button state based on current input content
-          if (this.inputTextViewer.getContent().isEmpty()) {
-            updateButtonState(SendOrCancelButtonStates.SEND_DISABLED);
-          } else {
-            updateButtonState(SendOrCancelButtonStates.SEND_ENABLED);
-          }
+          refreshSendButtonState();
         }
       }
     }
@@ -884,7 +878,7 @@ public class ActionBar extends Composite implements NewConversationListener {
         break;
       case CANCEL_ENABLED:
         isSendButton = false;
-        Image cancelImage = PlatformUI.getWorkbench().getSharedImages().getImage(ISharedImages.IMG_ELCL_STOP);
+        Image cancelImage = CopilotImages.getSharedImage(ISharedImages.IMG_ELCL_STOP);
         updateSendOrCancelMsgBtn(true, cancelImage, Messages.chat_actionBar_cancelButton_Tooltip);
         updateSendToJobBtn(false);
         break;
@@ -947,34 +941,6 @@ public class ActionBar extends Composite implements NewConversationListener {
       sendToJobButton.setEnabled(enable);
       sendToJobButton.setImage(enable ? sendToJobImage : sendToJobDisabledImage);
     }, sendToJobButton);
-  }
-
-  /**
-   * Popup a file picker dialog to select files. It's guaranteed that the selected files are unique.
-   */
-  @NonNull
-  private List<IFile> selectFile() {
-    Shell shell = PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell();
-    IWorkspaceRoot root = ResourcesPlugin.getWorkspace().getRoot();
-    IContainer container = root.getContainerForLocation(root.getLocation());
-    AttachFileSelectionDialog dialog = new AttachFileSelectionDialog(shell, true, container);
-    dialog.setTitle(Messages.chat_filePicker_title);
-    dialog.setMessage(Messages.chat_filePicker_message);
-    List<IFile> result = new ArrayList<>();
-    if (dialog.open() == Window.OK) {
-      Object[] selectedFiles = dialog.getResult();
-      Set<String> selectedFileUris = new HashSet<>();
-      for (Object selectedFile : selectedFiles) {
-        if (selectedFile instanceof IFile file) {
-          URI fileUri = file.getLocationURI();
-          if (fileUri != null && selectedFileUris.add(fileUri.toASCIIString())) {
-            result.add(file);
-          }
-        }
-      }
-      return result;
-    }
-    return result;
   }
 
   /**
@@ -1090,17 +1056,14 @@ public class ActionBar extends Composite implements NewConversationListener {
     // First menu item
     MenuItem approvalItem = new MenuItem(contextMenu, SWT.NONE);
     approvalItem.setText(Messages.chat_actionBar_toolButton_detected_toolTip);
-    if (redNoticeImage == null || redNoticeImage.isDisposed()) {
-      redNoticeImage = UiUtils.buildImageFromPngPath("/icons/chat/red_notice.png");
+    if (redNoticeImage == null) {
+      redNoticeImage = CopilotImages.getImage(CopilotImages.IMG_CHAT_RED_NOTICE);
     }
     approvalItem.setImage(redNoticeImage);
     approvalItem.addSelectionListener(new SelectionAdapter() {
       @Override
       public void widgetSelected(SelectionEvent e) {
-        String res = chatServiceManager.getMcpExtensionPointManager().approveExtMcpRegistration();
-        if (StringUtils.isNotBlank(res)) {
-          CopilotUi.getPlugin().getLanguageServerSettingManager().syncMcpRegistrationConfiguration();
-        }
+        chatServiceManager.getMcpExtensionPointManager().approveExtMcpRegistration();
       }
     });
 

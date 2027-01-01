@@ -42,17 +42,17 @@ import org.eclipse.swt.program.Program;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.TreeItem;
 import org.eclipse.ui.ISharedImages;
-import org.eclipse.ui.PlatformUI;
 
 import com.microsoft.copilot.eclipse.core.CopilotCore;
 import com.microsoft.copilot.eclipse.core.lsp.CopilotLanguageServerConnection;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.githubapi.GitHubPullRequestItem;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.githubapi.SearchPrParams;
 import com.microsoft.copilot.eclipse.core.lsp.protocol.githubapi.SearchPrResponse;
+import com.microsoft.copilot.eclipse.core.utils.FileUtils;
 import com.microsoft.copilot.eclipse.core.utils.WorkspaceUtils;
+import com.microsoft.copilot.eclipse.ui.jobs.CopilotJobsImages;
 import com.microsoft.copilot.eclipse.ui.jobs.events.JobsViewEvents;
 import com.microsoft.copilot.eclipse.ui.jobs.i18n.Messages;
-import com.microsoft.copilot.eclipse.ui.jobs.utils.UiUtils;
 
 /**
  * The view to display coding agent jobs with PRs from GitHub. Shows a 2-level
@@ -83,8 +83,8 @@ public class JobsView {
   public void createPartControl(Composite parent) {
     parent.setLayout(new GridLayout(1, false));
 
-    this.directoryIcon = UiUtils.buildImageFromPngPath("/icons/repo.png");
-    this.informationIcon = UiUtils.buildImageFromPngPath("/icons/information.png");
+    this.directoryIcon = CopilotJobsImages.getImage(CopilotJobsImages.IMG_REPO);
+    this.informationIcon = CopilotJobsImages.getImage(CopilotJobsImages.IMG_INFORMATION);
 
     treeViewer = new TreeViewer(parent, SWT.MULTI | SWT.H_SCROLL | SWT.V_SCROLL | SWT.BORDER);
     treeViewer.getTree().setLayoutData(new GridData(GridData.FILL_BOTH));
@@ -105,19 +105,6 @@ public class JobsView {
         }
       } else {
         treeViewer.getTree().setToolTipText(null);
-      }
-    });
-
-    // Add dispose listener to clean up images
-    treeViewer.getTree().addDisposeListener(e -> {
-      if (directoryIcon != null && !directoryIcon.isDisposed()) {
-        directoryIcon.dispose();
-      }
-      if (informationIcon != null && !informationIcon.isDisposed()) {
-        informationIcon.dispose();
-      }
-      if (treeViewer.getLabelProvider() instanceof PullRequestLabelProvider labelProvider) {
-        labelProvider.disposeImages();
       }
     });
 
@@ -338,7 +325,7 @@ public class JobsView {
    */
   private void loadPullRequestsForProject(IProject project) {
     String projectName = project.getName();
-    URI projectUri = project.getLocationURI();
+    URI projectUri = FileUtils.getResourceAsUri(project);
     if (projectUri == null) {
       return;
     }
@@ -410,8 +397,8 @@ public class JobsView {
    * just expand them. For projects not yet loaded, load PRs first then expand.
    */
   private void expandAllProjects() {
-    // Iterate through all projects in the tree
-    for (String projectName : repoToPullRequestsMap.keySet()) {
+    // Iterate over a copy: the refresh job clears and fills the map concurrently
+    for (String projectName : new ArrayList<>(repoToPullRequestsMap.keySet())) {
       // Skip special nodes like "No open projects"
       if (!projectNameToProjectMap.containsKey(projectName)) {
         continue;
@@ -572,7 +559,7 @@ public class JobsView {
     private Image getStatusIconForLabel(String nodeText) {
       if (Messages.jobsView_label_loadingAgentJobs.equals(nodeText)) {
         if (this.loadingIcon == null) {
-          loadingIcon = UiUtils.buildImageFromPngPath("/icons/status/loading.png");
+          loadingIcon = CopilotJobsImages.getImage(CopilotJobsImages.IMG_STATUS_LOADING);
         }
         return this.loadingIcon;
       } else if (SPECIAL_STATUS_LABELS.contains(nodeText)) {
@@ -581,40 +568,31 @@ public class JobsView {
         return directoryIcon;
       } else {
         // This is an error message or unknown status, use warning icon
-        return PlatformUI.getWorkbench().getSharedImages().getImage(ISharedImages.IMG_OBJS_WARN_TSK);
+        return CopilotJobsImages.getSharedImage(ISharedImages.IMG_OBJS_WARN_TSK);
       }
     }
 
     private Image getStatusIconForPr(GitHubPullRequestItem pr) {
       if (pr == null || pr.copilotWorkStatus() == null) {
-        return PlatformUI.getWorkbench().getSharedImages().getImage(ISharedImages.IMG_OBJS_WARN_TSK);
+        return CopilotJobsImages.getSharedImage(ISharedImages.IMG_OBJS_WARN_TSK);
       }
 
       switch (pr.copilotWorkStatus()) {
         case done:
           if (this.completeIcon == null) {
-            completeIcon = UiUtils.buildImageFromPngPath("/icons/status/complete.png");
+            completeIcon = CopilotJobsImages.getImage(CopilotJobsImages.IMG_STATUS_COMPLETE);
           }
           return this.completeIcon;
         case error:
-          return PlatformUI.getWorkbench().getSharedImages().getImage(ISharedImages.IMG_OBJS_WARN_TSK);
+          return CopilotJobsImages.getSharedImage(ISharedImages.IMG_OBJS_WARN_TSK);
         case in_progress:
         default:
           if (this.loadingIcon == null) {
-            loadingIcon = UiUtils.buildImageFromPngPath("/icons/status/loading.png");
+            loadingIcon = CopilotJobsImages.getImage(CopilotJobsImages.IMG_STATUS_LOADING);
           }
           return this.loadingIcon;
       }
     }
 
-    public void disposeImages() {
-      if (loadingIcon != null && !loadingIcon.isDisposed()) {
-        loadingIcon.dispose();
-      }
-      if (completeIcon != null && !completeIcon.isDisposed()) {
-        completeIcon.dispose();
-      }
-    }
   }
-
 }
